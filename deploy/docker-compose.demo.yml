@@ -31,12 +31,12 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: 30 # DON'T CHANGE
       MEILISEARCH_URL: "http://meilisearch:7700"
       ROOT_ADDRESS: "${ROOT_ADDRESS:?set ROOT_ADDRESS in .env}"
-      MAIL_PORT: "587"
-      MAIL_ADDRESS: "email@email@email.email"
-      MAIL_PASSWORD: "PASSWORT"
-      MAIL_USERNAME: "email@email@email.email"
-      MAIL_SERVER: "smtp.email.email"
-      SKIP_EMAIL_VERIFICATION: "True"
+      MAIL_PORT: "${MAIL_PORT:-587}"
+      MAIL_ADDRESS: "${MAIL_ADDRESS:?set MAIL_ADDRESS in .env}"
+      MAIL_PASSWORD: "${MAIL_PASSWORD:?set MAIL_PASSWORD in .env}"
+      MAIL_USERNAME: "${MAIL_USERNAME:?set MAIL_USERNAME in .env}"
+      MAIL_SERVER: "${MAIL_SERVER:?set MAIL_SERVER in .env}"
+      SKIP_EMAIL_VERIFICATION: "${SKIP_EMAIL_VERIFICATION:-True}"
       STORAGE_BACKEND: "local"
       STORAGE_PATH: "/app/data"
     volumes:

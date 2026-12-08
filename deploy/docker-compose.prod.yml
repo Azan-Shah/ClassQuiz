@@ -4,7 +4,7 @@
 # then: docker compose build frontend && docker compose up -d
 # Changes vs upstream docker-compose.yml:
 #  - proxy port bound to 127.0.0.1 only (reached via the host's reverse-proxy
-#    tunnel on local port 8093)
+#    tunnel on local port 19443; 8093 collides with the ePTW cutover port)
 #  - secrets injected from .env (${POSTGRES_PASSWORD}, ${SECRET_KEY}, ${ROOT_ADDRESS})
 #  - uploads served from a named volume instead of a ./uploads bind
 #  - upstream-published backend/proxy images pinned by digest (re-pin when upgrading)
@@ -35,12 +35,12 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: 30 # DON'T CHANGE
       MEILISEARCH_URL: "http://meilisearch:7700"
       ROOT_ADDRESS: "${ROOT_ADDRESS:?set ROOT_ADDRESS in .env}"
-      MAIL_PORT: "587"
-      MAIL_ADDRESS: "email@email@email.email"
-      MAIL_PASSWORD: "PASSWORT"
-      MAIL_USERNAME: "email@email@email.email"
-      MAIL_SERVER: "smtp.email.email"
-      SKIP_EMAIL_VERIFICATION: "True"
+      MAIL_PORT: "${MAIL_PORT:-587}"
+      MAIL_ADDRESS: "${MAIL_ADDRESS:?set MAIL_ADDRESS in .env}"
+      MAIL_PASSWORD: "${MAIL_PASSWORD:?set MAIL_PASSWORD in .env}"
+      MAIL_USERNAME: "${MAIL_USERNAME:?set MAIL_USERNAME in .env}"
+      MAIL_SERVER: "${MAIL_SERVER:?set MAIL_SERVER in .env}"
+      SKIP_EMAIL_VERIFICATION: "${SKIP_EMAIL_VERIFICATION:-True}"
       STORAGE_BACKEND: "local"
       STORAGE_PATH: "/app/data"
     volumes:
@@ -67,7 +67,7 @@ services:
     image: ghcr.io/mawoka-myblock/classquiz-caddy:master@sha256:944cd56628fc42ce1185c5691409b0c89e6900029fe9658219a42aa01bc20809
     restart: always
     ports:
-      - "127.0.0.1:8093:8080"
+      - "127.0.0.1:19443:8080"
   meilisearch:
     image: getmeili/meilisearch:v0.28.0
     restart: always
