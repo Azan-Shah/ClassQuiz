@@ -6,7 +6,7 @@
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime, timedelta
 
 from classquiz.auth import get_current_user
@@ -27,7 +27,7 @@ async def get_shares(user: User = Depends(get_current_user)) -> list[PublicQuizT
 class CreateShareInput(BaseModel):
     name: str | None = None
     quiztivity: UUID
-    expire_in: int | None = None
+    expire_in: int | None = Field(None, ge=1)
 
 
 @router.post("/")
@@ -56,7 +56,7 @@ async def delete_share(uuid: UUID, user: User = Depends(get_current_user)):
 
 class UpdateShareInput(BaseModel):
     name: str | None = None
-    expire_in: int | None = None
+    expire_in: int | None = Field(None, ge=1)
 
 
 @router.put("/{uuid}")

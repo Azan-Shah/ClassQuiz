@@ -4,113 +4,105 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 SPDX-License-Identifier: MPL-2.0
 -->
 <script lang="ts">
-	import { getLocalization } from '$lib/i18n';
-	const { t } = getLocalization();
-	import SearchCard from '$lib/search-card.svelte';
-	import { onMount } from 'svelte';
-	let search_term = $state('');
-	let resp_data = $state(null);
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import SearchCard, { type SearchHit } from '$lib/search-card.svelte';
 
-	const submit = async () => {
-		const res = await fetch('/api/v1/search/', {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json'
-			},
-			body: JSON.stringify({
-				q: search_term,
-				attributesToHighlight: ['*']
-			})
-		});
-		if (res.status === 200) {
-			let resp_data_temp: string = await res.text();
-			resp_data_temp = resp_data_temp.replaceAll('<em>', '<mark>');
-			resp_data_temp = resp_data_temp.replaceAll('</em>', '</mark>');
-			resp_data = JSON.parse(resp_data_temp);
-			const url = new URLSearchParams(window.location.search);
-			url.set('q', search_term);
-			history.pushState(null, null, '?' + url.toString());
-		} else {
-			console.error('Error!', res.status);
+	let term = $state('');
+	let matches = $state<SearchHit[]>([]);
+	let pending = $state(false);
+	let failure = $state('');
+	let can_advance = $state(false);
+	const limit = 24;
+	let query = $derived((page.url.searchParams.get('q') ?? '').trim());
+	let offset = $derived(Math.max(0, Number.parseInt(page.url.searchParams.get('offset') ?? '0', 10) || 0));
+	let request: AbortController | undefined;
+
+	function search_url(value: string, start = 0) {
+		const url = new URL('/search', page.url);
+		if (value) url.searchParams.set('q', value);
+		if (start) url.searchParams.set('offset', String(start));
+		return url;
+	}
+
+	async function load_results(value: string, start: number) {
+		request?.abort();
+		const active = new AbortController();
+		request = active;
+		matches = [];
+		can_advance = false;
+		failure = '';
+		pending = value.length >= 3;
+		if (value.length < 3) return;
+		try {
+			const response = await fetch('/api/v1/search/', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ q: value, offset: start, limit }),
+				signal: active.signal
+			});
+			if (!response.ok) throw new Error();
+			const result: { hits: (SearchHit | null)[] } = await response.json();
+			if (active.signal.aborted) return;
+			matches = result.hits.filter((item): item is SearchHit => item !== null);
+			can_advance = result.hits.length === limit;
+		} catch {
+			if (!active.signal.aborted) failure = 'Search is unavailable. Try again.';
+		} finally {
+			if (!active.signal.aborted) pending = false;
 		}
-	};
-	onMount(() => {
-		const url = new URLSearchParams(window.location.search);
-		search_term = url.get('q') ?? '';
-		submit();
+	}
+
+	$effect(() => {
+		term = query;
+		void load_results(query, offset);
+		return () => request?.abort();
 	});
+
+	function submit(event: SubmitEvent) {
+		event.preventDefault();
+		const value = term.trim();
+		if (value.length < 3) return;
+		if (query === value && offset === 0) void load_results(value, 0);
+		else void goto(search_url(value), { noScroll: true, keepFocus: true });
+	}
 </script>
 
-<svelte:head>
-	<title>ClassQuiz - Search</title>
-</svelte:head>
+<svelte:head><title>ClassQuiz - Search</title></svelte:head>
 
-<div>
-	<div class="cq-workspace">
-		<div class="mb-3 sm:max-w-lg">
-			<form
-				class="flex gap-2 w-full mb-4"
-				onsubmit={(e: Event) => {
-					e.preventDefault();
-					submit();
-				}}
-			>
-				<input
-					type="search"
-					class="cq-input flex-auto"
-					placeholder={$t('search_page.at_least_3_characters')}
-					aria-label="Search"
-					aria-describedby="button-addon2"
-					bind:value={search_term}
-				/>
-				<button
-					class="cq-button cq-primary"
-					id="button-addon2"
-					aria-label="Search"
-					disabled={search_term.length <= 2}
-					type="submit"
-				>
-					<svg
-						aria-hidden="true"
-						focusable="false"
-						data-prefix="fas"
-						data-icon="search"
-						class="w-4"
-						role="img"
-						xmlns="http://www.w3.org/2000/svg"
-						viewBox="0 0 512 512"
-					>
-						<path
-							fill="currentColor"
-							d="M505 442.7L405.3 343c-4.5-4.5-10.6-7-17-7H372c27.6-35.3 44-79.7 44-128C416 93.1 322.9 0 208 0S0 93.1 0 208s93.1 208 208 208c48.3 0 92.7-16.4 128-44v16.3c0 6.4 2.5 12.5 7 17l99.7 99.7c9.4 9.4 24.6 9.4 33.9 0l28.3-28.3c9.4-9.4 9.4-24.6.1-34zM208 336c-70.7 0-128-57.2-128-128 0-70.7 57.2-128 128-128 70.7 0 128 57.2 128 128 0 70.7-57.2 128-128 128z"
-						/>
-					</svg>
-				</button>
-			</form>
+<main class="cq-workspace grid gap-4">
+	<h1 class="cq-workspace-title">Search quizzes</h1>
+	<form role="search" class="grid gap-2 max-w-xl" onsubmit={submit}>
+		<label class="font-semibold" for="quiz-search">Search by keyword</label>
+		<div class="flex flex-wrap gap-2">
+			<input id="quiz-search" class="cq-input grow" type="search" bind:value={term}
+				minlength="3" required aria-describedby="search-hint" />
+			<button type="submit" class="cq-button cq-primary" disabled={term.trim().length < 3}>Search</button>
 		</div>
-	</div>
-</div>
-
-{#if resp_data}
-	{#if resp_data.hits.length !== 0}
-		<div class="cq-shell grid gap-4 lg:grid-cols-3 grid-cols-1">
-			{#each resp_data.hits as quiz}
-				<SearchCard quiz={quiz._formatted} />
-			{/each}
-		</div>
-	{:else}
-		<div class="flex justify-center">
-			<h1 class="text-4xl">{$t('search_page.nothing_here')}</h1>
-		</div>
-		<div class="flex justify-center">
-			<p>
-				Not finding what you are looking for? Search on <a
-					class="underline"
-					href="https://create.kahoot.it/search?query={search_term}&tags=test&filter=filter%3D1"
-					target="_blank">Kahoot!</a
-				>
-				and <a href="/import" class="underline">import</a> it!
-			</p>
-		</div>
+		<p id="search-hint" class="cq-muted text-sm">Enter at least three characters.</p>
+	</form>
+	{#if query.length >= 3}
+		<section class="grid gap-3" aria-label="Search results" aria-busy={pending}>
+			<h2 class="font-bold text-lg cq-wrap">Results for “{query}”</h2>
+			{#if pending}
+				<p role="status">Searching…</p>
+			{:else if failure}
+				<p class="cq-error" role="alert">{failure}</p>
+				<button class="cq-button cq-secondary justify-self-start" type="button"
+					onclick={() => load_results(query, offset)}>Try again</button>
+			{:else if matches.length === 0}
+				<p class="cq-muted" role="status">No quizzes found. Try another keyword or <a class="underline" href="/explore">browse all quizzes</a>.</p>
+			{:else}
+				<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					{#each matches as quiz (quiz.id)}<SearchCard {quiz} />{/each}
+				</div>
+			{/if}
+			{#if !pending && !failure && (offset > 0 || can_advance)}
+				<nav class="flex flex-wrap gap-2" aria-label="Search pages">
+					{#if offset > 0}<a class="cq-button cq-secondary" href={search_url(query, Math.max(0, offset - limit)).href}>Previous page</a>{/if}
+					{#if can_advance}<a class="cq-button cq-secondary" href={search_url(query, offset + limit).href}>Next page</a>{/if}
+				</nav>
+			{/if}
+		</section>
 	{/if}
-{/if}
+</main>

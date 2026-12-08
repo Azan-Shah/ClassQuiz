@@ -117,29 +117,23 @@ SPDX-License-Identifier: MPL-2.0
 				{#await import('$lib/inline-editor.svelte')}
 					<Spinner my_20={false} />
 				{:then c}
-					<c.default bind:text={data.title} />
+					<c.default label="Quiz title" bind:text={data.title} />
 				{/await}
 			</div>
 			<div class="flex justify-center pt-6 w-full max-h-32">
 				<textarea
+					aria-label="Quiz description"
 					placeholder="Description"
 					bind:value={data.description}
 					class="p-3 rounded-lg border-gray-500 border text-center w-full h-20 resize-none dark:bg-gray-500 outline-hidden focus:shadow-2xl transition-all"
 				></textarea>
 			</div>
 
-			{#if data.cover_image != undefined && data.cover_image !== ''}
-				<div class="flex justify-center pt-6 w-full max-h-72">
-					<img
-						src="/api/v1/storage/download/{data.cover_image}"
-						alt="not available"
-						class="max-h-72 h-auto w-auto"
-						oncontextmenu={(e: Event) => {
-							e.preventDefault();
-							data.cover_image = null;
-						}}
-					/>
-				</div>
+            {#if data.cover_image}
+                <div class="grid justify-items-center gap-2 pt-6 w-full">
+                    <img src="/api/v1/storage/download/{data.cover_image}" alt="Quiz cover" class="max-h-64 max-w-full object-contain" />
+                    <button type="button" class="cq-button cq-secondary" onclick={() => data.cover_image = null}>Remove cover image</button>
+                </div>
 			{:else}
 				{#await import('$lib/editor/uploader.svelte')}
 					<Spinner my_20={false} />
@@ -274,7 +268,7 @@ SPDX-License-Identifier: MPL-2.0
 					<p class="text-gray-600 dark:text-gray-300">
 						<a href="/docs/features/translation" target="_blank" class="font-bold text-blue-400 underline">{$t('editor.visit_docs')}</a>
 					</p>
-					<div class="flex items-center justify-center gap-3">
+					<div class="flex flex-wrap items-center justify-center gap-3">
 						<label
 							for="default-language"
 							class="font-semibold text-sm dark:text-white whitespace-nowrap"
@@ -312,6 +306,8 @@ SPDX-License-Identifier: MPL-2.0
 							{/each}
 							{#if additional_languages.length > 0}
 								<select
+									id="add-language"
+									aria-label={$t('editor.add_language')}
 									bind:value={selected_add_language}
 									onchange={add_language}
 									class="p-1.5 rounded-lg border border-gray-500 bg-white dark:bg-gray-500 dark:text-white text-sm outline-hidden focus:shadow-2xl transition-all"

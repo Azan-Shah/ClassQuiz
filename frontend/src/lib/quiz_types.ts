@@ -32,6 +32,8 @@ export interface PlayGame extends Omit<QuizData, 'likes' | 'dislikes' | 'plays' 
 	captcha_enabled: boolean;
 	game_mode?: string;
 	current_question: number;
+	finished?: boolean;
+	question_results_shown?: boolean;
 	custom_field?: string;
 	question_show: boolean;
 	translations?: { [lng: string]: Question[] };
@@ -54,6 +56,7 @@ export interface SetQuestionNumber {
 	question: ReturnQuestion;
 	question_translations?: { [lng: string]: ReturnQuestion };
 	time_left?: number; // only on rejoin
+	answer_submitted?: boolean;
 }
 
 export interface ReturnQuestion extends Omit<Question, 'answers'> {

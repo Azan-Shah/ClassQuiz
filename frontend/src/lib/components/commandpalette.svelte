@@ -4,21 +4,18 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 SPDX-License-Identifier: MPL-2.0
 -->
 
-<!--
-This should be okay, right?
--->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { tinykeys } from '$lib/tinykeys';
-	import { fade } from 'svelte/transition';
 	import MiniSearch from 'minisearch';
 
-	let open = $state(false);
+	let dialog: HTMLDialogElement;
+	let search_input: HTMLInputElement;
 	let input = $state('');
 	let bg_text = $state('');
 	let title_ms: MiniSearch;
 	let command_ms: MiniSearch;
-	let selected: null | number = $state(null);
+	let selected = $state(0);
 
 	// eslint-disable-next-line no-unused-vars
 	type ActionFunction = (args: string[]) => void;
@@ -35,7 +32,7 @@ This should be okay, right?
 			title: 'Close CommandPalette',
 			description: 'Closes CommandPalette',
 			command: 'close',
-			action: () => close_cp(undefined)
+			action: () => dialog.close()
 		},
 		{
 			id: 1,
@@ -99,34 +96,20 @@ This should be okay, right?
 	];
 	let visible_items = $state(actions);
 
-	const toggle_open = (e: KeyboardEvent | undefined) => {
-		e.preventDefault();
-		open = !open;
-	};
-
-	const close_cp = (e: KeyboardEvent | undefined) => {
-		if (e) {
-			e.preventDefault();
+	function toggle_open(event: KeyboardEvent) {
+		event.preventDefault();
+		if (dialog.open) {
+			dialog.close();
+		} else if (!document.querySelector('dialog:modal')) {
+			dialog.showModal();
+			search_input.focus();
 		}
-		open = false;
-	};
+	}
 
-	const close_on_outside = (e: Event) => {
-		if (e.target == e.currentTarget) {
-			open = false;
-		}
-	};
-
-	const execute_action = () => {
-		let args = [];
-		const entry = visible_items[selected];
-		if (input.startsWith('/')) {
-			const tokens = input.split(' ');
-			args = tokens.slice(1);
-		}
-		console.log(args);
-		entry.action(args);
-	};
+	function execute_action(action: (typeof actions)[number]) {
+		const args = input.startsWith('/') ? input.split(' ').slice(1) : [];
+		action.action(args);
+	}
 
 	const search = (term: string) => {
 		if (!command_ms || !title_ms) {
@@ -154,128 +137,119 @@ This should be okay, right?
 			bg_text ??= '';
 		}
 
-		visible_items = [];
-
-		for (const quiz_data of res) {
-			visible_items.push(actions[quiz_data.id]);
-		}
-		visible_items = visible_items;
-		if (visible_items.length === 1) {
-			selected = 0;
-		}
-		if (visible_items.length === 0) {
-			selected = null;
-		}
+		visible_items = res.map((item) => actions[item.id]);
+		selected = 0;
 	};
 
-	const autocomplete_on_tab = (e: KeyboardEvent) => {
-		e.preventDefault();
-		input = bg_text;
-	};
+	function handle_search_key(event: KeyboardEvent) {
+		if (event.isComposing) return;
+		if (event.key === 'Enter' && visible_items[selected]) {
+			event.preventDefault();
+			execute_action(visible_items[selected]);
+		} else if (event.key === 'Tab' && !event.shiftKey && bg_text && bg_text !== input) {
+			event.preventDefault();
+			input = bg_text;
+			search(input);
+		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			const direction = event.key === 'ArrowDown' ? 1 : -1;
+			selected = Math.max(0, Math.min(selected + direction, visible_items.length - 1));
+			dialog
+				.querySelectorAll('.command-option')
+				[selected]?.scrollIntoView({ block: 'nearest' });
+		}
+	}
 
-	const on_arrow_down = (e: KeyboardEvent) => {
-		e.preventDefault();
-		if (visible_items.length < 1) {
-			return;
-		}
-		if (selected + 1 === visible_items.length) {
-			return;
-		}
-		selected += 1;
-	};
-	const on_arrow_up = (e: KeyboardEvent) => {
-		e.preventDefault();
-		if (visible_items.length < 1) {
-			return;
-		}
-		if (selected === 0) {
-			return;
-		}
-		selected -= 1;
-	};
-
-	const on_enter = (e: KeyboardEvent) => {
-		if (selected === null) {
-			return;
-		}
-		execute_action();
-		input = '';
-	};
-
-	onMount(async () => {
-		tinykeys(window, {
-			'$mod+k': toggle_open,
-			Escape: close_cp,
-			Tab: autocomplete_on_tab,
-			ArrowDown: on_arrow_down,
-			ArrowUp: on_arrow_up,
-			Enter: on_enter
-		});
-		title_ms = new MiniSearch<any>({
+	onMount(() => {
+		title_ms = new MiniSearch<(typeof actions)[number]>({
 			fields: ['title'],
 			storeFields: ['id']
 		});
 		title_ms.addAll(actions);
-		command_ms = new MiniSearch<any>({
+		command_ms = new MiniSearch<(typeof actions)[number]>({
 			fields: ['command'],
 			storeFields: ['id']
 		});
 		command_ms.addAll(actions);
+		return tinykeys(window, { '$mod+k': toggle_open });
 	});
 </script>
 
-{#if open}
-	<div
-		class="fixed top-0 left-0 w-screen h-screen flex bg-black/50 z-50"
-		onclick={close_on_outside}
-		onkeyup={close_on_outside}
-		role="button"
-		aria-label="Close"
-		tabindex="0"
-		transition:fade|global={{ duration: 60 }}
-	>
-		<div class="m-auto w-1/3 h-2/3 rounded-sm bg-black flex flex-col">
-			<div class="grid grid-cols-1 grid-rows-1 border-b border-b-white">
-				<p
-					class="col-start-1 row-start-1 w-full p-4 outline-hidden bg-gray-700 rounded-t text-gray-400"
-				>
-					{bg_text}
-				</p>
-				<input
-					type="text"
-					class="col-start-1 row-start-1 w-full p-4 outline-hidden bg-gray-700 rounded-sm"
-					bind:value={input}
-					oninput={() => search(input)}
-					autofocus
-				/>
-			</div>
-			<div class="flex flex-col p-2 gap-2 overflow-scroll">
-				{#each visible_items as vi, i}
-					<div
-						transition:fade={{ duration: 60 }}
-						class="p-2 transition rounded-sm"
-						class:bg-[#B07156]={selected === i}
-						class:bg-gray-700={selected !== i}
-						onmouseenter={() => (selected = i)}
-						onmousedown={execute_action}
-						tabindex="-2"
-						role="button"
+<dialog
+	class="cq-card command-palette"
+	aria-labelledby="command-palette-heading"
+	bind:this={dialog}
+	onclose={() => {
+		input = '';
+		search(input);
+	}}
+>
+	<header class="flex items-center justify-between gap-3">
+		<h2 id="command-palette-heading" class="font-semibold">Command palette</h2>
+		<button class="cq-button cq-secondary" type="button" onclick={() => dialog.close()}>
+			Close
+		</button>
+	</header>
+	<input
+		type="search"
+		class="cq-input w-full"
+		aria-label="Search commands"
+		placeholder="Search commands"
+		bind:this={search_input}
+		bind:value={input}
+		oninput={() => search(input)}
+		onkeydown={handle_search_key}
+	/>
+	{#if bg_text && bg_text !== input}
+		<p class="cq-muted text-sm">Press Tab to complete <strong>{bg_text}</strong></p>
+	{/if}
+	<div class="grid gap-2 overflow-auto">
+		{#each visible_items as action, i (action.id)}
+			<button
+				type="button"
+				class="cq-button cq-secondary command-option text-start"
+				class:highlighted={selected === i}
+				onclick={() => execute_action(action)}
+			>
+				<span class="flex flex-wrap justify-between gap-2">
+					<strong>{action.title}</strong>
+					<code
+						>/{action.command}{#each action.args ?? [] as arg}
+							&lbrace;{arg}&rbrace;{/each}</code
 					>
-						<div class="flex">
-							<h3 class="text-lg my-auto">{vi.title}</h3>
-							<p class="font-mono my-auto ml-auto h-fit bg-black/50 rounded-sm p-0.5">
-								/{vi.command}
-								{#if vi.args}
-									{#each vi.args as arg}
-										&lbrace;<span class="text-indigo-400">{arg}</span
-										>&rbrace;{/each}
-								{/if}
-							</p>
-						</div>
-						<p class="text-sm">{vi.description}</p>
-					</div>
-				{/each}
-			</div>
-		</div>
+				</span>
+				<span class="cq-muted text-sm">{action.description}</span>
+			</button>
+		{:else}
+			<p class="cq-muted">No matching commands.</p>
+		{/each}
 	</div>
-{/if}
+</dialog>
+
+<style>
+	.command-palette {
+		width: min(36rem, calc(100% - 2rem));
+		max-height: calc(100dvh - 2rem);
+		padding: 1rem;
+		margin: auto;
+	}
+
+	.command-palette[open] {
+		display: grid;
+		gap: 0.75rem;
+	}
+
+	.command-palette::backdrop {
+		background: rgb(0 0 0 / 60%);
+	}
+
+	.command-option {
+		display: grid;
+		gap: 0.25rem;
+	}
+
+	.command-option.highlighted {
+		background: var(--cq-tint);
+		border-color: var(--cq-accent);
+	}
+</style>

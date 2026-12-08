@@ -1,20 +1,25 @@
-// SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-//
-// SPDX-License-Identifier: MPL-2.0
-
 import { error } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-export const load = (async ({ fetch }) => {
-	const [quizResponse, quiztivityResponse] = await Promise.all([
-		fetch('/api/v1/quiz/list?page_size=100'),
-		fetch('/api/v1/quiztivity/')
-	]);
-	if (!quizResponse.ok) error(quizResponse.status, 'Could not load quizzes');
-	if (!quiztivityResponse.ok) error(quiztivityResponse.status, 'Could not load quiztivities');
-	const [quizzes, quiztivities] = await Promise.all([quizResponse.json(), quiztivityResponse.json()]);
-	return {
-		quizzes,
-		quiztivities
-	};
-}) satisfies PageLoad;
+interface WorkspaceItem {
+	id: string;
+	title: string;
+	updated_at: string;
+}
+
+export interface WorkspaceQuiz extends WorkspaceItem {
+	description: string | null;
+	cover_image: string | null;
+	public: boolean;
+	likes: number;
+	dislikes: number;
+	plays: number;
+	views: number;
+}
+
+export const load: PageLoad = async ({ fetch }) => {
+	const response = await fetch('/api/v1/quiz/workspace');
+	if (!response.ok) error(response.status, 'Could not load your workspace.');
+	const workspace: { quizzes: WorkspaceQuiz[]; activities: WorkspaceItem[] } = await response.json();
+	return workspace;
+};

@@ -14,12 +14,14 @@ from datetime import datetime
 import socketio
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ValidationError
+from redis.exceptions import WatchError
 
 from classquiz.config import redis, settings
 from classquiz.db.models import (
     AnswerData,
     AnswerDataList,
     GamePlayer,
+    GameResults,
     GameSession,
     PlayGame,
     QuizQuestion,
@@ -79,24 +81,45 @@ async def generate_final_results(game_data: PlayGame, game_pin: str) -> dict:
     return results
 
 
+async def get_question_time_left(game: PlayGame, game_pin: str) -> int | None:
+    if not game.question_show or game.question_timer_stopped:
+        return None
+    if not 0 <= game.current_question < len(game.questions):
+        return None
+    started_at = await redis.get(f"game:{game_pin}:current_time")
+    if started_at is None:
+        return None
+    elapsed = (datetime.now() - datetime.fromisoformat(started_at)).total_seconds()
+    return max(0, round(float(game.questions[game.current_question].time) - elapsed))
+
+
 def calculate_score(z: float, t: int) -> int:
     t = t * 1000
     res = (t - z) / t
     return int(res * 1000)
 
 
-async def set_answer(game_pin: str, q_index: int, data: AnswerData, live_poll: bool = False) -> int:
-    # Appending is atomic, so concurrent submissions can't overwrite each other
+async def set_answer(game_pin: str, q_index: int, data: AnswerData, live_poll: bool = False) -> int | None:
     key = f"game_session:{game_pin}:{q_index}"
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.rpush(key, data.model_dump_json())
-        pipe.expire(key, 7200)
-        if live_poll:
-            pipe.hincrby(f"{key}:poll", data.answer, 1)
-            pipe.expire(f"{key}:poll", 7200)
-            pipe.incr(f"{key}:poll_revision")
-            pipe.expire(f"{key}:poll_revision", 7200)
-        result = await pipe.execute()
+    claim = f"{key}:answered:{data.username}"
+    try:
+        async with redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(claim)
+            if await pipe.exists(claim):
+                return None
+            pipe.multi()
+            pipe.rpush(key, data.model_dump_json())
+            pipe.expire(key, 7200)
+            if live_poll:
+                pipe.hincrby(f"{key}:poll", data.answer, 1)
+                pipe.expire(f"{key}:poll", 7200)
+                pipe.incr(f"{key}:poll_revision")
+                pipe.expire(f"{key}:poll_revision", 7200)
+            pipe.hincrby(f"game_session:{game_pin}:player_scores", data.username, data.score)
+            pipe.set(claim, "1", ex=7200)
+            result = await pipe.execute()
+    except WatchError:
+        return None
 
     answer_count = result[0]
     if live_poll:
@@ -217,16 +240,15 @@ async def rejoin_game(sid: str, data: dict):
         for i in sync_range:
             if str(i) in replayed_results:
                 await sio.emit("score_sync", (replayed_results[str(i)], i), room=sid)
-        current_type = game_data.questions[game_data.current_question].type
-        if current_type == QuizQuestionType.SLIDE:
+        current_question = game_data.questions[game_data.current_question]
+        if current_question.type == QuizQuestionType.SLIDE:
             pass
         elif game_data.question_show:
             question_payload = build_question_payload(game_data, game_data.current_question)
-            time_q_started = await redis.get(f"game:{d.game_pin}:current_time")
-            if time_q_started is not None:
-                elapsed_ms = (datetime.now() - datetime.fromisoformat(time_q_started)).total_seconds() * 1000
-                total_ms = float(game_data.questions[game_data.current_question].time) * 1000
-                question_payload["time_left"] = max(0, round((total_ms - elapsed_ms) / 1000))
+            question_payload["time_left"] = await get_question_time_left(game_data, d.game_pin) or 0
+            question_payload["answer_submitted"] = any(
+                answer["username"] == d.username for answer in replayed_results.get(str(game_data.current_question), [])
+            )
             await sio.emit(
                 "set_question_number",
                 question_payload,
@@ -236,7 +258,11 @@ async def rejoin_game(sid: str, data: dict):
             answer_data_list = await AnswerDataList.get_redis_or_empty(d.game_pin, str(game_data.current_question))
             await sio.emit(
                 "question_results",
-                (answer_data_list.model_dump(), game_data.current_question),
+                (
+                    answer_data_list.model_dump(mode="json"),
+                    game_data.current_question,
+                    {"poll": current_question.type == QuizQuestionType.VOTING, "hidden": current_question.hide_results},
+                ),
                 room=sid,
             )
 
@@ -337,46 +363,51 @@ async def register_as_admin(sid: str, data: dict):
         return
     game_pin = d.game_pin
     game_id = d.game_id
+    try:
+        game_data = await PlayGame.get_from_redis(game_pin)
+    except (ValidationError, TypeError):
+        await sio.emit("game_not_found", room=sid)
+        return
     if await redis.get(f"game_session:{game_pin}") is not None:
         # only when old admin disconnected
         try:
             old_admin_sid = (await GameSession.get_from_redis(game_pin)).admin
         except Exception:
             old_admin_sid = None
-        if old_admin_sid is not None and sio.manager.is_connected(old_admin_sid, namespace="/"):
+        if old_admin_sid not in (None, sid) and sio.manager.is_connected(old_admin_sid, namespace="/"):
             await sio.emit("already_registered_as_admin", room=sid)
             return
     await GameSession(admin=sid, game_id=game_id, answers=[]).save(game_pin)
-    game_data = await PlayGame.get_from_redis(game_pin)
     can_view_poll = str(game_data.game_id) == game_id
     players = [GamePlayer.model_validate_json(p) for p in await redis.smembers(f"game_session:{game_pin}:players")]
-    time_left = None
-    if game_data.question_show and game_data.current_question >= 0:
-        time_q_started = await redis.get(f"game:{game_pin}:current_time")
-        if time_q_started is not None:
-            elapsed_ms = (datetime.now() - datetime.fromisoformat(time_q_started)).total_seconds() * 1000
-            total_ms = float(game_data.questions[game_data.current_question].time) * 1000
-            time_left = max(0, round((total_ms - elapsed_ms) / 1000))
-    player_scores = await redis.hgetall(f"game_session:{game_pin}:player_scores")
-    if game_data.current_question >= 0:
-        current_answers = await redis.lrange(f"game_session:{game_pin}:{game_data.current_question}", 0, -1)
-        for a in current_answers:
-            answer = AnswerData.model_validate_json(a)
+    time_left = await get_question_time_left(game_data, game_pin)
+    player_scores = {k: int(v) for k, v in (await redis.hgetall(f"game_session:{game_pin}:player_scores")).items()}
+    current_answers: list[AnswerData] = []
+    if 0 <= game_data.current_question < len(game_data.questions) and not game_data.finished:
+        answers = await AnswerDataList.get_redis_or_empty(game_pin, str(game_data.current_question))
+        current_answers = answers.root
+        for answer in current_answers:
             if answer.username in player_scores:
-                player_scores[answer.username] = int(player_scores[answer.username]) - answer.score
-    player_scores = {k: int(v) for k, v in player_scores.items()}
-    answer_count = None
+                player_scores[answer.username] -= answer.score
+
     poll_counts = None
-    if game_data.question_show and game_data.current_question >= 0:
-        key = f"game_session:{game_pin}:{game_data.current_question}"
-        if can_view_poll and has_live_poll(game_data.questions[game_data.current_question]):
-            answers = await redis.lrange(key, 0, -1)
-            answer_count = len(answers)
-            options = {option.answer for option in game_data.questions[game_data.current_question].answers}
-            counts = Counter(AnswerData.model_validate_json(item).answer for item in answers)
-            poll_counts = {option: counts[option] for option in options}
-        else:
-            answer_count = await redis.llen(key)
+    if game_data.question_show and 0 <= game_data.current_question < len(game_data.questions):
+        question = game_data.questions[game_data.current_question]
+        if can_view_poll and has_live_poll(question):
+            counts = Counter(answer.answer for answer in current_answers)
+            poll_counts = {option.answer: counts[option.answer] for option in question.answers}
+
+    question_results = None
+    if not game_data.finished and game_data.question_results_shown:
+        question_results = [answer.model_dump(mode="json") for answer in current_answers]
+
+    final_results = await generate_final_results(game_data, game_pin) if game_data.finished else None
+    session = {"game_pin": game_pin, "admin": True, "remote": False}
+    await save_session(sid, sio, session)
+    await sio.enter_room(sid, game_pin)
+    await sio.enter_room(sid, f"admin:{d.game_pin}")
+    if can_view_poll:
+        await sio.enter_room(sid, f"presenter-poll:{game_pin}")
     await sio.emit(
         "registered_as_admin",
         {
@@ -385,17 +416,15 @@ async def register_as_admin(sid: str, data: dict):
             "players": [p.model_dump(mode="json") for p in players],
             "time_left": time_left,
             "player_scores": player_scores,
-            "answer_count": answer_count,
+            "answer_count": len(current_answers),
             "poll_counts": poll_counts,
+            "question_results": question_results,
+            "final_results": final_results,
+            "results_saved": game_data.finished
+            and await GameResults.objects.filter(id=game_data.game_id, user=game_data.user_id).exists(),
         },
         room=sid,
     )
-    session = {"game_pin": game_pin, "admin": True, "remote": False}
-    await save_session(sid, sio, session)
-    await sio.enter_room(sid, game_pin)
-    await sio.enter_room(sid, f"admin:{d.game_pin}")
-    if can_view_poll:
-        await sio.enter_room(sid, f"presenter-poll:{game_pin}")
     await sio.emit("admin_reconnected", room=game_pin)
 
 
@@ -407,11 +436,21 @@ async def get_question_results(sid: str, data: dict):
     game_pin = session["game_pin"]
     answer_data_list = await AnswerDataList.get_redis_or_empty(game_pin, data["question_number"])
     game_data = await PlayGame.get_from_redis(game_pin)
-    game_data.question_show = False
-    await game_data.save(game_pin)
+    question_number = int(data["question_number"])
+    if not 0 <= question_number < len(game_data.questions):
+        return
+    question = game_data.questions[question_number]
+    if game_data.current_question == question_number:
+        game_data.question_show = False
+        game_data.question_results_shown = True
+        await game_data.save(game_pin)
     await sio.emit(
         "question_results",
-        (answer_data_list.model_dump(mode="json"), int(data["question_number"])),
+        (
+            answer_data_list.model_dump(mode="json"),
+            question_number,
+            {"poll": question.type == QuizQuestionType.VOTING, "hidden": question.hide_results},
+        ),
         room=game_pin,
     )
 
@@ -426,6 +465,8 @@ async def set_question_number(sid: str, data: str):
     game_data = await PlayGame.get_from_redis(session["game_pin"])
     game_data.current_question = int(float(data))
     game_data.question_show = True
+    game_data.question_results_shown = False
+    game_data.question_timer_stopped = False
     await game_data.save(session["game_pin"])
     await redis.set(f"game:{session['game_pin']}:current_time", datetime.now().isoformat(), ex=7200)
     # For SLIDE-questions only the admin gets the index, the players keep their last screen
@@ -450,27 +491,40 @@ async def submit_answer(sid: str, data: dict):
     now = datetime.now()
     try:
         d = SubmitAnswerData(**data)
-    except ValidationError as e:
+    except ValidationError:
         await sio.emit("error", room=sid)
-        print(e)
-        return
+        return {"status": "invalid"}
     d.answer = str(d.answer)
     session = await get_session(sid, sio)
     question_index = int(float(d.question_index))
+    if session.get("admin") or not session.get("username"):
+        return {"status": "invalid"}
+
     game_data = await PlayGame.get_from_redis(session["game_pin"])
-
-    if question_index != game_data.current_question:
-        await sio.emit("question_not_active", room=sid)
-        return
-
     already_answered = await has_already_answered(session["game_pin"], question_index, session["username"])
     if already_answered:
         await sio.emit("already_replied", room=sid)
-        return
+        return {"status": "accepted"}
+    if (
+        not 0 <= question_index < len(game_data.questions)
+        or question_index != game_data.current_question
+        or game_data.finished
+        or game_data.question_results_shown
+        or game_data.question_timer_stopped
+        or not game_data.question_show
+    ):
+        await sio.emit("question_not_active", room=sid)
+        return {"status": "closed"}
 
-    answer_right, answer = check_answer(game_data, d)
+    started_at = await redis.get(f"game:{session['game_pin']}:current_time")
+    if started_at is None:
+        return {"status": "retry"}
+    try:
+        answer_right, answer = check_answer(game_data, d)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return {"status": "invalid"}
     latency = int(float(session.get("ping", 0)))
-    time_q_started = datetime.fromisoformat(await redis.get(f"game:{session['game_pin']}:current_time"))
+    time_q_started = datetime.fromisoformat(started_at)
     diff = (time_q_started - now).total_seconds() * 1000  # - timedelta(milliseconds=latency)
     score = 0
     if answer_right:
@@ -483,14 +537,6 @@ async def submit_answer(sid: str, data: dict):
         multiplier = game_data.questions[question_index].score_multiplier
         score = score * (multiplier if multiplier is not None else 1)  # include multiplier or set 1 if unavailable
         score = round(score)
-    # Two submissions arriving together both pass the check above, so the answer is claimed in one step here
-    first_answer = await redis.set(
-        f"game_session:{session['game_pin']}:{question_index}:answered:{session['username']}", "1", nx=True, ex=7200
-    )
-    if not first_answer:
-        await sio.emit("already_replied", room=sid)
-        return
-    await redis.hincrby(f"game_session:{session['game_pin']}:player_scores", session["username"], score)
     answer_data = AnswerData(
         username=session["username"],
         answer=answer,
@@ -503,13 +549,20 @@ async def submit_answer(sid: str, data: dict):
     answer_count = await set_answer(
         game_pin=session["game_pin"], q_index=question_index, data=answer_data, live_poll=live_poll
     )
+    if answer_count is None:
+        if await has_already_answered(session["game_pin"], question_index, session["username"]):
+            await sio.emit("already_replied", room=sid)
+            return {"status": "accepted"}
+        return {"status": "retry"}
     player_count = await redis.scard(f"game_session:{session['game_pin']}:players")
     await sio.emit("player_answer", {}, room=f"admin:{session['game_pin']}")
     if answer_count == player_count:
         game_data = await PlayGame.get_from_redis(session["game_pin"])
-        game_data.question_show = False
-        await game_data.save(session["game_pin"])
-        await sio.emit("everyone_answered", {}, room=session["game_pin"])
+        if game_data.current_question == question_index:
+            game_data.question_show = False
+            await game_data.save(session["game_pin"])
+            await sio.emit("everyone_answered", {}, room=session["game_pin"])
+    return {"status": "accepted"}
 
 
 @sio.event
@@ -536,6 +589,7 @@ async def get_export_token(sid: str):
     # The token is only valid for the game it was issued for (see export_quiz_answers).
     await redis.set(f"export_token:{token}:room", session["game_pin"], ex=7200)
     await sio.emit("export_token", token, room=sid)
+    return {"token": token}
 
 
 @sio.event
@@ -544,6 +598,8 @@ async def show_solutions(sid: str, _data: dict):
     game_data = await PlayGame.get_from_redis(session["game_pin"])
     if not session["admin"]:
         return
+    game_data.question_timer_stopped = True
+    await game_data.save(session["game_pin"])
     await sio.emit(
         "solutions",
         game_data.questions[game_data.current_question].model_dump(mode="json"),
@@ -605,18 +661,34 @@ async def register_as_remote(sid: str, data: dict):
         await sio.emit("error", room=sid)
         print(e)
         return
-    await sio.emit(
-        "registered_as_admin",
-        {"game_id": d.game_id, "game": await redis.get(f"game:{d.game_pin}")},
-        room=sid,
-    )
-    await sio.emit("control_visibility", {"visible": False}, room=f"admin:{d.game_pin}")
+    try:
+        game = await PlayGame.get_from_redis(d.game_pin)
+    except (ValidationError, TypeError):
+        await sio.emit("game_not_found", room=sid)
+        return
+
+    time_left = await get_question_time_left(game, d.game_pin)
+    question_results = None
+    if game.question_results_shown and not game.finished:
+        answers = await AnswerDataList.get_redis_or_empty(d.game_pin, str(game.current_question))
+        question_results = answers.model_dump(mode="json")
     session = await get_session(sid, sio)
     session["game_pin"] = d.game_pin
     session["admin"] = True
     session["remote"] = True
     await save_session(sid, sio, session)
     await sio.enter_room(sid, d.game_pin)
+    await sio.emit(
+        "registered_as_admin",
+        {
+            "game_id": d.game_id,
+            "game": game.model_dump_json(),
+            "time_left": time_left,
+            "question_results": question_results,
+        },
+        room=sid,
+    )
+    await sio.emit("control_visibility", {"visible": False}, room=f"admin:{d.game_pin}")
     await sio.enter_room(sid, f"admin:{d.game_pin}")
 
 
@@ -647,6 +719,7 @@ async def save_quiz(sid: str):
         return
     await save_quiz_to_storage(session["game_pin"])
     await sio.emit("results_saved_successfully", room=sid)
+    return {"saved": True}
 
 
 @sio.event

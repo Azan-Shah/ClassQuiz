@@ -36,6 +36,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 	const page: ResultSummaryPage = await res.json();
 	return {
 		results: page.items,
+		quizId,
 		firstPage: cursor ? resultsUrl(null) : null,
 		nextPage: page.next_cursor ? resultsUrl(page.next_cursor) : null
 	};

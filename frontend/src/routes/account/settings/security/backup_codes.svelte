@@ -1,61 +1,13 @@
-<!--
-SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-
-SPDX-License-Identifier: MPL-2.0
--->
-
 <script lang="ts">
-	import { getLocalization } from '$lib/i18n';
-
-	const { t } = getLocalization();
-	let { backup_code = $bindable() } = $props();
-
-	let already_downloaded = false;
-
-	const download_code = (force = false) => {
-		if (already_downloaded && !force) {
-			return;
-		}
-		const el = document.createElement('a');
-		el.setAttribute('href', `data:text/plain;charset=utf-8,${backup_code}`);
-		el.setAttribute('download', 'ClassQuiz-Backup-Code.txt');
-		el.style.display = 'none';
-		document.body.appendChild(el);
-		el.click();
-		document.body.removeChild(el);
-		already_downloaded = true;
-	};
+	import Modal from '$lib/components/Modal.svelte';
+	let { backup_code = $bindable() }: { backup_code?: string } = $props();
 </script>
-
-<div class="w-screen h-screen fixed top-0 left-0 p-48 z-30 bg-black/50">
-	<div class="w-full h-full">
-		<button
-			class="bg-gray-200 dark:bg-gray-900 px-2 py-1 rounded-t-lg hover:bg-gray-300 transition"
-			onclick={() => {
-				backup_code = undefined;
-			}}
-			>{$t('words.close')}
-		</button>
-		<div
-			class="bg-white dark:bg-gray-700 rounded-b-lg rounded-tr-lg w-full h-full flex flex-col"
-		>
-			<h2 class="text-3xl m-auto">{$t('security_settings.backup_codes.your_backup_code')}</h2>
-			<p
-				class="select-all font-mono text-xl m-auto"
-				onclick={() => {
-					download_code(false);
-				}}
-			>
-				{backup_code}
-			</p>
-			<p class="m-auto">{$t('security_settings.backup_codes.save_somewhere_save')}</p>
-			<button
-				onclick={() => {
-					download_code(true);
-				}}
-				class="m-auto p-2 bg-[#B07156] rounded-lg"
-				>{$t('security_settings.backup_codes.download_code')}
-			</button>
+<Modal title="Your backup code" bind:open={() => Boolean(backup_code), (value) => { if (!value) backup_code = undefined; }}>
+	{#if backup_code}
+		<div class="grid gap-3">
+			<code class="cq-wrap select-all">{backup_code}</code>
+			<p class="cq-muted">Keep this code somewhere safe.</p>
+			<a class="cq-button cq-primary justify-self-start" download="ClassQuiz-Backup-Code.txt" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(backup_code)}>Download code</a>
 		</div>
-	</div>
-</div>
+	{/if}
+</Modal>

@@ -3,213 +3,118 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 
 SPDX-License-Identifier: MPL-2.0
 -->
-
 <script lang="ts">
 	import { FFmpeg } from '@ffmpeg/ffmpeg';
 	import { fetchFile } from '@ffmpeg/util';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { navbarVisible } from '$lib/stores.svelte.ts';
-	import { getLocalization } from '$lib/i18n';
-	const { t } = getLocalization();
+	import coreURL from '@ffmpeg/core?url';
+	import wasmURL from '@ffmpeg/core/wasm?url';
+	import { page } from '$app/state';
+	import { onDestroy } from 'svelte';
 
-	let file_input: HTMLInputElement = $state();
-	navbarVisible.visible = false;
+	let files = $state<FileList>();
+	let payload = $state<Blob>();
+	let status = $state<'idle' | 'compressing' | 'uploading' | 'done'>('idle');
+	let failure = $state('');
+	let progress = $state(0);
+	let ffmpeg: FFmpeg | undefined;
+	let request: XMLHttpRequest | undefined;
+	let busy = $derived(status === 'compressing' || status === 'uploading');
+	let transfer = $derived(page.url.searchParams.get('transfer'));
 
-	let stats: { progress: number; time_elapsed: number; speed: number } = $state({
-		progress: 0,
-		time_elapsed: 0,
-		speed: 0
-	});
+	onDestroy(() => { ffmpeg?.terminate(); request?.abort(); });
 
-	let upload_stats: { progress: number; upload_started: undefined | Date; time_elapsed: number } =
-		$state({
-			progress: 0,
-			upload_started: undefined,
-			time_elapsed: 0
-		});
-
-	const speed_extraction_regex = /speed=(\d+\.\d+)x(?![\s\S]*speed=\d+\.\d+x)/;
-	let last_time_elapsed = 0;
-
-	// eslint-disable-next-line no-unused-vars
-	enum Status {
-		// eslint-disable-next-line no-unused-vars
-		Idle,
-		// eslint-disable-next-line no-unused-vars
-		Compressing,
-		// eslint-disable-next-line no-unused-vars
-		CompressDone,
-		// eslint-disable-next-line no-unused-vars
-		Uploading,
-		// eslint-disable-next-line no-unused-vars
-		Done
-	}
-
-	let status: Status = $state(Status.Idle);
-
-	let file_size_in_mi: undefined | number = $state(undefined);
-	let original_file_size_in_mi: undefined | number = undefined;
-	let file_data: undefined | Blob = undefined;
-
-	const compress_video = async () => {
-		if (status !== Status.Idle) {
+	async function compress() {
+		const file = files?.[0];
+		if (busy || !file) return;
+		failure = '';
+		if (!file.name.toLowerCase().endsWith('.mp4')) {
+			failure = 'Choose an MP4 video.';
 			return;
 		}
-		status = Status.Compressing;
-		const ffmpeg = new FFmpeg();
-		const file = file_input.files[0];
-		original_file_size_in_mi = file.size / 1_048_576;
-		ffmpeg.on('log', ({ message }) => {
-			const speed_match = message.match(speed_extraction_regex);
-			stats.speed = speed_match ? parseFloat(speed_match[1]) : 0;
-		});
-		ffmpeg.on('progress', (p) => {
-			if (stats.progress >= 1) {
-				stats.time_elapsed = last_time_elapsed;
-				return;
-			}
-			stats.time_elapsed = p.time ?? 0;
-			last_time_elapsed = stats.time_elapsed;
-			stats.progress = p.ratio ?? 0;
-		});
-		await ffmpeg.load({
-			// log: true,
-		});
-		await ffmpeg.writeFile(file.name, await fetchFile(file));
-		await ffmpeg.exec([
-			'-i',
-			file.name,
-			'-vcodec',
-			'libx264',
-			'-crf',
-			'20',
-			'-vf',
-			'scale=1080:-2',
-			'out.mp4'
-		]);
-		const data = await ffmpeg.readFile('out.mp4');
-		file_size_in_mi = data.length / 1_048_576;
-		file_data = new Blob([data]);
-		status = Status.CompressDone;
-		stats.progress = 1;
-	};
+		const encoder = new FFmpeg();
+		ffmpeg = encoder;
+		status = 'compressing';
+		progress = 0;
+		payload = undefined;
+		const deadline = new AbortController();
+		const timeout = setTimeout(() => deadline.abort(), 30_000);
+		try {
+			encoder.on('progress', (info) => (progress = Math.max(0, Math.min(1, info.progress))));
+			await encoder.load({
+				coreURL: new URL(coreURL, window.location.href).href,
+				wasmURL: new URL(wasmURL, window.location.href).href
+			}, { signal: deadline.signal });
+			clearTimeout(timeout);
+			await encoder.writeFile('source.mp4', await fetchFile(file));
+			const exit = await encoder.exec(['-i', 'source.mp4', '-vcodec', 'libx264', '-crf', '20', '-vf', 'scale=1080:-2', 'out.mp4'], 180_000);
+			if (exit !== 0) throw new Error();
+			const data = await encoder.readFile('out.mp4');
+			if (typeof data === 'string' || !data.length) throw new Error();
+			payload = new Blob([new Uint8Array(data)], { type: 'video/mp4' });
+		} catch { if (ffmpeg === encoder) failure = 'Could not compress this video. Try again or choose another MP4.'; }
+		finally {
+			clearTimeout(timeout);
+			encoder.terminate();
+			if (ffmpeg === encoder) { ffmpeg = undefined; status = 'idle'; }
+		}
+	}
 
-	const upload_video = async () => {
-		status = Status.Uploading;
-		upload_stats.upload_started = new Date();
-		/*        const progressTrackingStream = new TransformStream({
-            transform(chunk, controller) {
-                controller.enqueue(chunk);
-                bytesUploaded += chunk.byteLength;
-                console.log("upload progress:", bytesUploaded / totalBytes);
-                upload_stats.progress = bytesUploaded / totalBytes;
-                upload_stats.time_elapsed = (new Date() - upload_stats.upload_started) / 1000;
-            },
-            flush(_controller) {
-                console.log("completed stream");
-            }
-        });*/
-		/*        const response = await fetch("/api/v1/storage/raw", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "video/mp4"
-                    },
-                    body: file_data.stream().pipeThrough(progressTrackingStream),
-                    duplex: "half"
-                });
-                const json = await response.json()*/
+	function upload() {
+		if (busy || !payload) return;
+		failure = '';
+		progress = 0;
+		status = 'uploading';
 		const xhr = new XMLHttpRequest();
-		const success = await new Promise((resolve) => {
-			xhr.upload.addEventListener('progress', (event) => {
-				if (event.lengthComputable) {
-					upload_stats.progress = event.loaded / event.total;
-					upload_stats.time_elapsed = (new Date() - upload_stats.upload_started) / 1000;
-				}
-			});
-			xhr.addEventListener('loadend', () => {
-				resolve({
-					success: xhr.readyState === 4 && xhr.status === 200,
-					body: xhr.responseText
-				});
-			});
-			xhr.open('POST', '/api/v1/storage/raw', true);
-			xhr.setRequestHeader('Content-Type', 'video/mp4');
-			xhr.send(file_data);
-		});
-		console.log('success:', success);
-		const json = JSON.parse(success.body);
-		localStorage.setItem('video_upload_id', json.id);
-		console.log(json, 'done');
-		status = Status.Done;
-		window.close();
-	};
+		request = xhr;
+		xhr.upload.onprogress = (event) => { if (event.lengthComputable) progress = event.loaded / event.total; };
+		xhr.onloadend = () => {
+			if (request !== xhr) return;
+			request = undefined;
+			try {
+				if (xhr.status < 200 || xhr.status >= 300) throw new Error();
+				const { id } = JSON.parse(xhr.responseText);
+				if (typeof id !== 'string') throw new Error();
+				if (transfer) localStorage.setItem('video_upload_id:' + transfer, id);
+				status = 'done';
+			} catch { status = 'idle'; failure = 'Could not upload the video. The compressed file is ready to retry.'; }
+		};
+		xhr.open('POST', '/api/v1/storage/raw');
+		xhr.timeout = 120_000;
+		xhr.setRequestHeader('Content-Type', 'video/mp4');
+		xhr.send(payload);
+	}
+
+	function cancel() {
+		const xhr = request;
+		const encoder = ffmpeg;
+		request = undefined;
+		ffmpeg = undefined;
+		xhr?.abort();
+		encoder?.terminate();
+		status = 'idle';
+	}
 </script>
 
-<div class="w-screen h-screen m-auto flex flex-col dark:bg-gray-700 p-2 bg-white">
-	<input type="file" bind:this={file_input} class="m-auto" accept="video/mp4" />
-	<div class="mt-auto flex justify-center">
-		{#if status === Status.Compressing || status === Status.CompressDone}
-			<table>
-				<thead>
-					<tr>
-						<th>{$t('words.speed')}</th>
-						<th>{$t('words.progress')}</th>
-						<th>{$t('video_uploader.time_elapsed')}</th>
-						<th>{$t('video_uploader.time_remaining')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td>{stats.speed}</td>
-						<td>{Math.round(stats.progress * 100)}%</td>
-						<td>{upload_stats.time_elapsed.toFixed(2)}s</td>
-						<td
-							>{(
-								stats.time_elapsed / stats.progress -
-								upload_stats.time_elapsed
-							).toFixed(2)}s</td
-						>
-					</tr></tbody
-				>
-			</table>
-		{:else if status === Status.Uploading}
-			<table>
-				<thead>
-					<tr>
-						<th>{$t('words.progress')}</th>
-						<th>{$t('video_uploader.time_elapsed')}</th>
-						<th>{$t('video_uploader.time_remaining')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td>{Math.round(upload_stats.progress * 100)}%</td>
-						<td>{stats.time_elapsed.toFixed(2)}s</td>
-						<td
-							>{(stats.time_elapsed / stats.progress - stats.time_elapsed).toFixed(
-								2
-							)}s</td
-						>
-					</tr>
-				</tbody>
-			</table>
+<main class="cq-workspace grid gap-4 max-w-xl">
+	<h1 class="cq-workspace-title">Upload video</h1>
+	{#if status === 'done'}
+		<p role="status" class="cq-success">{transfer ? 'Video uploaded. Return to the original editor tab.' : 'Video uploaded to the Files library.'}</p>
+		{#if !transfer}<a class="cq-button cq-secondary justify-self-start" href="/edit/files">Files library</a>{/if}
+	{:else}
+		<label class="grid gap-1">MP4 video
+			<input class="cq-input w-full" type="file" accept="video/mp4,.mp4" bind:files disabled={busy}
+				onchange={() => { payload = undefined; failure = ''; }} />
+		</label>
+		{#if failure}<p class="cq-error" role="alert">{failure}</p>{/if}
+		{#if busy}
+			<div role="status">{status === 'compressing' ? 'Compressing video…' : 'Uploading video…'}</div>
+			<progress class="w-full" max="1" value={progress} aria-label="Video progress"></progress>
+			<button class="cq-button cq-secondary justify-self-start" type="button" onclick={cancel}>Cancel</button>
+		{:else if payload}
+			<p class="cq-muted">Ready to upload · {(payload.size / 1048576).toFixed(2)} MiB</p>
+			<button class="cq-button cq-primary justify-self-start" type="button" onclick={upload}>Upload video</button>
+		{:else}
+			<button class="cq-button cq-primary justify-self-start" type="button" disabled={!files?.length} onclick={compress}>Compress video</button>
 		{/if}
-	</div>
-	<div class="flex relative my-2">
-		<div class="w-full">
-			<BrownButton disabled={status !== Status.CompressDone} onclick={upload_video}>
-				{$t('words.upload')}
-				{file_size_in_mi ? `(${file_size_in_mi.toFixed(2)} Mi)` : ''}</BrownButton
-			>
-		</div>
-		<span
-			class="h-full transition-all absolute rounded-sm bg-black/50"
-			style="width: {100 - stats.progress * 100}%"
-		></span>
-	</div>
-	<div class="flex justify-center">
-		<BrownButton onclick={compress_video} disabled={status !== Status.Idle}
-			>{$t('words.submit')}</BrownButton
-		>
-	</div>
-</div>
+	{/if}
+</main>

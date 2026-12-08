@@ -3,76 +3,33 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 
 SPDX-License-Identifier: MPL-2.0
 -->
-
 <script lang="ts">
 	import type { PageData } from './$types';
-	import { getLocalization } from '$lib/i18n';
-
-	const { t } = getLocalization();
-
-	interface Props {
-		data: PageData;
-	}
-
-	let { data }: Props = $props();
+	let { data }: { data: PageData } = $props();
 </script>
 
-<div class="cq-workspace">
-	<h1 class="cq-workspace-title mb-5">{$t('words.results')}</h1>
-	<div class="flex justify-center w-full">
-		<div class="cq-card w-full overflow-auto p-4">
-			{#if data.results.length === 0}
-				<p class="text-center text-3xl mt-8">{$t('results_page.no_results_so_far')}</p>
-			{:else}
-				<table class="cq-numeric w-full min-w-[32rem]">
-					<thead>
-						<tr class="border-b-2 border-(--cq-border) text-left">
-							<th class="border-r border-(--cq-border) p-1 mx-auto"
-								>{$t('results_page.quiz_title')}
-							</th>
-							<th class="border-r border-(--cq-border) p-1 mx-auto"
-								>{$t('results_page.date_played')}
-							</th>
-							<th class="border-r border-(--cq-border) p-1 mx-auto"
-								>{$t('results_page.player_count')}
-							</th>
-							<th class="mx-auto p-1">{$t('words.note')}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each data.results as result (result.id)}
-							<tr class="text-left">
-								<td class="border-r border-(--cq-border) p-1"
-									><a href="/results/{result.id}" class="underline text-lg"
-										>{@html result.title}</a
-									></td
-								>
-								<td class="border-r border-(--cq-border) p-1"
-									>{new Date(result.timestamp).toLocaleString()}</td
-								>
-								<td class="border-r border-(--cq-border) p-1"
-									>{result.player_count}</td
-								>
-								<td class:p-1={result.note}>
-									{#if result.note}
-										{result.note}
-									{/if}
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			{/if}
-		</div>
+<main class="cq-workspace grid gap-4">
+	<div class="flex flex-wrap items-center gap-3 justify-between">
+		<h1 class="cq-workspace-title">Saved results</h1>
+		<a class="cq-button cq-secondary" href="/dashboard">Dashboard</a>
 	</div>
+	{#if data.quizId}
+		<p class="cq-muted">Showing results for one quiz. <a class="underline" href="/results">Show all saved results</a></p>
+	{/if}
+	{#each data.results as result (result.id)}
+		<article class="cq-card cq-wrap p-4 grid gap-2">
+			<h2 class="text-lg font-bold"><a class="underline" href="/results/{result.id}">{@html result.title}</a></h2>
+			<div class="flex flex-wrap gap-x-4 gap-y-1 text-sm cq-muted">
+				<time datetime={result.timestamp}>{new Date(result.timestamp).toLocaleString()}</time>
+				<span>{result.player_count} {result.player_count === 1 ? 'player' : 'players'}</span>
+			</div>
+			{#if result.note}<p>{result.note}</p>{/if}
+		</article>
+	{:else}<p class="cq-muted">No saved results here. Save the results after presenting a quiz to find them here.</p>{/each}
 	{#if data.firstPage || data.nextPage}
-		<nav aria-label="Result pages" class="mt-4 flex flex-wrap gap-2">
-			{#if data.firstPage}
-				<a class="cq-button cq-secondary" href={data.firstPage}>First page</a>
-			{/if}
-			{#if data.nextPage}
-				<a class="cq-button cq-secondary" href={data.nextPage}>Next page</a>
-			{/if}
+		<nav class="flex flex-wrap gap-2" aria-label="Result pages">
+			{#if data.firstPage}<a class="cq-button cq-secondary" href={data.firstPage}>First page</a>{/if}
+			{#if data.nextPage}<a class="cq-button cq-secondary" href={data.nextPage}>Next page</a>{/if}
 		</nav>
 	{/if}
-</div>
+</main>

@@ -16,6 +16,8 @@ SPDX-License-Identifier: MPL-2.0
 	import { getLocalization } from '$lib/i18n';
 	import { sync_translations } from '$lib/editor/translations';
 	import Appearance from '$lib/components/Appearance.svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import { onMount } from 'svelte';
 
 	const { t } = getLocalization();
 
@@ -32,8 +34,10 @@ SPDX-License-Identifier: MPL-2.0
 	let audience = $state(false);
 	let preview_modal = $state<HTMLDialogElement>();
 	let preview_open = $state(false);
+	let preview_index = $state(-1);
 
 	function open_preview() {
+		preview_index = selected_question;
 		preview_open = true;
 		preview_modal?.showModal();
 	}
@@ -78,37 +82,37 @@ SPDX-License-Identifier: MPL-2.0
 	let session_quiz_id = $state<string>();
 	let saving = $state(false);
 	let save_error = $state('');
-	let confirm_to_leave = true;
+	let leaving = false;
+	let original = '';
+	let starting = $state(true);
 
-	const getEditID = async () => {
-		let res: Response;
-		if (quiz_id === null) {
-			res = await fetch(`/api/v1/editor/start?edit=false`, {
-				method: 'POST'
-			});
-		} else {
-			res = await fetch(`/api/v1/editor/start?edit=true&quiz_id=${quiz_id}`, {
-				method: 'POST'
-			});
-		}
-		if (res.status === 200) {
-			const json = await res.json();
-			edit_id = json.token;
-			session_quiz_id = json.quiz_id ?? quiz_id ?? undefined;
-		} else {
-			alert('Error!');
-		}
-	};
+	async function init_editor() {
+		starting = true;
+		save_error = '';
+		try {
+			const query = new URLSearchParams({ edit: String(quiz_id !== null) });
+			if (quiz_id) query.set('quiz_id', quiz_id);
+			const response = await fetch('/api/v1/editor/start?' + query, { method: 'POST' });
+			if (!response.ok) throw new Error();
+			const payload = await response.json();
+			edit_id = payload.token;
+			session_quiz_id = payload.quiz_id ?? quiz_id ?? undefined;
+		} catch { save_error = 'Could not start the editor. Try again.'; }
+		finally { starting = false; }
+	}
 
-	const confirmUnload = (event: BeforeUnloadEvent) => {
-		if (!confirm_to_leave) {
-			return;
+	onMount(() => {
+		sync_translations(data);
+		original = JSON.stringify(data);
+		void init_editor();
+	});
+
+	beforeNavigate((navigation) => {
+		if (leaving || !original || original === JSON.stringify(data)) return;
+		if (navigation.willUnload || !confirm('Leave the editor and discard your unsaved changes?')) {
+			navigation.cancel();
 		}
-		event.preventDefault();
-		event.returnValue = 'Are you sure you want to leave?';
-		localStorage.setItem('edit_game', JSON.stringify(data));
-		return 'unload';
-	};
+	});
 	const saveQuiz = async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (schemaInvalid || saving || !edit_id) return;
@@ -130,7 +134,7 @@ SPDX-License-Identifier: MPL-2.0
 				save_error = 'Could not save the quiz. Your edits are still open.';
 				return;
 			}
-			confirm_to_leave = false;
+			leaving = true;
 			window.location.href = present
 				? `/dashboard?present=${encodeURIComponent(session_quiz_id ?? '')}`
 				: '/dashboard';
@@ -142,17 +146,23 @@ SPDX-License-Identifier: MPL-2.0
 	};
 </script>
 
-<svelte:window onbeforeunload={confirmUnload} />
-{#await getEditID()}
+{#if starting}
 	<Spinner />
-{:then _}
+{:else if !edit_id}
+	<main class="cq-workspace grid gap-3">
+		<h1 class="cq-workspace-title">Quiz editor</h1>
+		<p class="cq-error" role="alert">{save_error}</p>
+		<button class="cq-button cq-primary justify-self-start" type="button" onclick={init_editor}>Try again</button>
+		<a class="underline justify-self-start" href="/dashboard">Back to dashboard</a>
+	</main>
+{:else}
 	<form class="editor" onsubmit={saveQuiz}>
 		<header class="editor-header">
 			<div class="min-w-0">
 				<a href="/dashboard" class="cq-muted text-sm font-semibold"
 					>← {$t('words.dashboard')}</a
 				>
-				<h1 class="font-bold text-xl truncate">{@html data.title || 'Untitled quiz'}</h1>
+				<h1 class="font-bold text-xl cq-wrap">{@html data.title || 'Untitled quiz'}</h1>
 			</div>
 			<div class="flex flex-wrap gap-2">
 				<Appearance />
@@ -160,20 +170,20 @@ SPDX-License-Identifier: MPL-2.0
 					>Preview</button
 				>
 				<button
-					class="cq-button cq-secondary"
+					class="cq-button cq-primary"
 					type="submit"
 					value="save"
 					disabled={schemaInvalid || saving || !edit_id}
 				>
-					{$t('words.save')}
+					{saving ? 'Saving…' : $t('words.save')}
 				</button>
 				<button
-					class="cq-button cq-primary"
+					class="cq-button cq-secondary"
 					type="submit"
 					value="present"
 					disabled={schemaInvalid || saving || !edit_id}
 				>
-					{saving ? 'Saving…' : 'Present'}
+					Save and present
 				</button>
 			</div>
 		</header>
@@ -184,6 +194,29 @@ SPDX-License-Identifier: MPL-2.0
 			<aside class="cq-card editor-navigation" aria-label="Slide navigation">
 				<Sidebar bind:data bind:selected_question />
 			</aside>
+
+			<section
+				class="cq-card editor-content"
+				aria-label={selected_question === -1 ? 'Quiz settings' : 'Slide settings'}
+			>
+				<h2 class="settings-heading">
+					{selected_question === -1
+						? 'Quiz settings'
+						: canvas_slide
+							? 'Content slide editor'
+							: 'Slide settings'}
+				</h2>
+				{#if selected_question === -1}
+					<SettingsCard bind:data bind:edit_id />
+				{:else}
+					<QuizCard
+						bind:data={editing_data}
+						bind:selected_question
+						bind:editing_language
+						base_questions={data.questions}
+					/>
+				{/if}
+			</section>
 			<section class="cq-card editor-preview" aria-label="Slide preview">
 				<div class="preview-header">
 					<h2>Preview</h2>
@@ -212,29 +245,6 @@ SPDX-License-Identifier: MPL-2.0
 					index={selected_question}
 					{audience}
 				/>
-			</section>
-			<section
-				class="cq-card editor-content"
-				aria-label={selected_question === -1 ? 'Quiz settings' : 'Slide settings'}
-			>
-				<h2 class="settings-heading">
-					{selected_question === -1
-						? 'Quiz settings'
-						: canvas_slide
-							? 'Content slide editor'
-							: 'Slide settings'}
-				</h2>
-				{#if selected_question === -1}
-					<SettingsCard bind:data bind:edit_id />
-				{:else}
-					<QuizCard
-						bind:data={editing_data}
-						bind:selected_question
-						bind:edit_id
-						bind:editing_language
-						base_questions={data.questions}
-					/>
-				{/if}
 			</section>
 		</div>
 	</form>
@@ -273,28 +283,28 @@ SPDX-License-Identifier: MPL-2.0
 			</div>
 		</div>
 		{#if preview_open}
-			<SlidePreview {data} question={active_question} index={selected_question} {audience} />
+			<SlidePreview {data} question={editing_data.questions[preview_index]} index={preview_index} {audience} />
 		{/if}
 		<div class="flex justify-between flex-wrap gap-2 mt-3">
 			<button
 				class="cq-button cq-secondary"
 				type="button"
-				disabled={selected_question < 0}
+				disabled={preview_index < 0}
 				onclick={() => {
-					selected_question -= 1;
+					preview_index -= 1;
 				}}>Previous</button
 			>
 			<button
 				class="cq-button cq-primary"
 				type="button"
-				disabled={selected_question + 1 >= data.questions.length}
+				disabled={preview_index + 1 >= data.questions.length}
 				onclick={() => {
-					selected_question += 1;
+					preview_index += 1;
 				}}>Next</button
 			>
 		</div>
 	</dialog>
-{/await}
+{/if}
 
 <style>
 	.editor {
@@ -340,6 +350,8 @@ SPDX-License-Identifier: MPL-2.0
 		background: rgb(15 23 42 / 58%);
 	}
 	.editor-preview {
+		grid-column: 2;
+		grid-row: 1;
 		min-width: 0;
 		background: var(--cq-secondary);
 		padding: 0.85rem;
@@ -375,6 +387,8 @@ SPDX-License-Identifier: MPL-2.0
 		grid-row: span 2;
 	}
 	.editor-content {
+		grid-column: 3;
+		grid-row: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
@@ -382,33 +396,18 @@ SPDX-License-Identifier: MPL-2.0
 		color: var(--cq-danger);
 		padding: 0.4rem clamp(0.75rem, 2.5vw, 2.5rem);
 	}
-	@media (min-width: 52rem) and (max-width: 68rem) {
+	@media (max-width: 68rem) {
 		.editor-body {
-			grid-template-columns: minmax(10rem, 19%) minmax(0, 1fr);
+			grid-template-columns: minmax(10rem, 20%) minmax(0, 1fr);
 		}
-		.editor-navigation {
-			grid-row: span 2;
-		}
-		.editor-content {
-			grid-column: 2;
-		}
-		.canvas-slide .editor-content,
-		.canvas-slide .editor-preview {
-			grid-column: 2;
-		}
+		.editor-content, .canvas-slide .editor-content { grid-column: 2; }
+		.editor-preview { display: none; }
 	}
 	@media (max-width: 52rem) {
-		.editor-navigation {
-			position: static;
-		}
-		.canvas-slide .editor-content,
-		.canvas-slide .editor-preview,
-		.canvas-slide .editor-navigation {
-			grid-column: auto;
-			grid-row: auto;
-		}
-		.editor-body {
-			grid-template-columns: minmax(0, 1fr);
-		}
+		.editor-header { position: static; }
+		.editor-navigation, .canvas-slide .editor-navigation { grid-row: auto; position: static; }
+		.editor-content, .canvas-slide .editor-content { grid-column: 1; grid-row: auto; }
+		.editor-body { grid-template-columns: minmax(0, 1fr); }
 	}
+
 </style>

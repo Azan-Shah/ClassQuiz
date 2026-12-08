@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 	import type { Markdown } from '$lib/quiztivity/types';
 	import DOMPurify from 'dompurify';
 	import { marked } from 'marked';
-	import { browser } from '$app/environment';
+	import { onMount } from 'svelte';
 
 	interface Props {
 		data: Markdown | undefined;
@@ -16,9 +16,11 @@ SPDX-License-Identifier: MPL-2.0
 
 	let { data }: Props = $props();
 
-	let rendered_html = $derived(
-		browser ? DOMPurify.sanitize(marked.parse(data.markdown ?? '')) : ''
-	);
+	let mounted = $state(false);
+    onMount(() => { mounted = true; });
+    let rendered_html = $derived(
+        mounted ? DOMPurify.sanitize(marked.parse(data?.markdown ?? '', { async: false })) : ''
+    );
 </script>
 
 <div class="prose dark:prose-invert">

@@ -24,6 +24,7 @@ export const load = (async ({ url, fetch }) => {
 	}
 	const data: Data = await resp.json();
 	return {
-		quiztivity: data
+		quiztivity: data,
+		share
 	};
 }) satisfies PageLoad;

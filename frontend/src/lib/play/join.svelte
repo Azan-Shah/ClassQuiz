@@ -32,6 +32,7 @@ SPDX-License-Identifier: MPL-2.0
 	let captcha_enabled = $state(false);
 	let checking = $state(false);
 	let joining = $state(false);
+	let join_timeout: ReturnType<typeof setTimeout>;
 	let error = $state('');
 	let widget: string | number | undefined;
 	let name_input: HTMLInputElement;
@@ -49,6 +50,7 @@ SPDX-License-Identifier: MPL-2.0
 		if (started_with_pin) void check_pin();
 
 		const failed_join = () => {
+			clearTimeout(join_timeout);
 			joining = false;
 		};
 		const game_missing = () => {
@@ -62,6 +64,7 @@ SPDX-License-Identifier: MPL-2.0
 		socket.on('disconnect', failed_join);
 
 		return () => {
+			clearTimeout(join_timeout);
 			socket.off('game_not_found', game_missing);
 			socket.off('username_already_exists', failed_join);
 			socket.off('game_already_started', failed_join);
@@ -140,7 +143,13 @@ SPDX-License-Identifier: MPL-2.0
 
 	async function join(event: SubmitEvent) {
 		event.preventDefault();
-		if (joining || username.length <= 3) return;
+		if (joining) return;
+		username = username.trim();
+		if (username.length < 4 || username.length > 17) {
+			error = 'Enter a display name with 4 to 17 characters.';
+			return;
+		}
+		if (!socket.connected) { error = 'Connection lost. Try joining again when connected.'; return; }
 		if (Cookies.get('kicked')) {
 			error = 'You cannot rejoin this session right now.';
 			return;
@@ -149,6 +158,7 @@ SPDX-License-Identifier: MPL-2.0
 		joining = true;
 		try {
 			const captcha = await captcha_response();
+			join_timeout = setTimeout(() => { joining = false; error = 'Could not confirm that you joined. Try again.'; }, 10000);
 			socket.emit('join_game', {
 				username,
 				game_pin,
@@ -217,7 +227,7 @@ SPDX-License-Identifier: MPL-2.0
 			</div>
 			<form class="cq-stack" onsubmit={join}>
 				<div class="grid gap-2">
-					<label for="join-name" class="font-semibold">{$t('words.username')}</label>
+					<label for="join-name" class="font-semibold">Display name</label>
 					<input
 						id="join-name"
 						class="cq-input"
@@ -226,12 +236,15 @@ SPDX-License-Identifier: MPL-2.0
 						maxlength="17"
 						minlength="4"
 						autocomplete="nickname"
+						aria-describedby="join-name-hint"
+						oninput={() => (error = '')}
 						required
 					/>
 				</div>
+				<p class="cq-muted text-sm" id="join-name-hint">Use 4 to 17 characters.</p>
 				{#if custom_field}
 					<div class="grid gap-2">
-						<label for="join-custom-field" class="font-semibold">{custom_field}</label>
+						<label for="join-custom-field" class="font-semibold">{custom_field} (optional)</label>
 						<input
 							id="join-custom-field"
 							class="cq-input"
@@ -242,7 +255,7 @@ SPDX-License-Identifier: MPL-2.0
 				<button
 					class="cq-button cq-primary"
 					type="submit"
-					disabled={username.length <= 3 || joining}
+					disabled={joining}
 				>
 					{joining ? 'Joining…' : 'Join session'}
 				</button>

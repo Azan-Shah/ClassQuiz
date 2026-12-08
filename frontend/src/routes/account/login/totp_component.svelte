@@ -100,6 +100,7 @@ SPDX-License-Identifier: MPL-2.0
 			</div>
 			<div class="flex items-center justify-between mt-4">
 				<button
+					type="button"
 					onclick={() => {
 						selected_method = 'BACKUP';
 					}}

@@ -4,11 +4,21 @@
 
 import type { PageLoad } from './$types';
 
+interface Controller {
+    id: string;
+    name: string;
+    player_name: string;
+    first_seen?: string;
+    last_seen?: string;
+    os_version?: string;
+}
+
 export const load = (async ({ fetch }) => {
-	const resp = await fetch('/api/v1/box-controller/web/list');
-	// const resp = await fetch("https://localhost/api/v1/box-controller/web/list")
-	const controllers = await resp.json();
-	return {
-		controllers
-	};
+    try {
+        const response = await fetch('/api/v1/box-controller/web/list');
+        if (!response.ok) throw new Error();
+        return { controllers: (await response.json()) as Controller[], failed: false };
+    } catch {
+        return { controllers: [], failed: true };
+    }
 }) satisfies PageLoad;

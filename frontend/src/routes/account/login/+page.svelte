@@ -23,7 +23,12 @@ SPDX-License-Identifier: MPL-2.0
 	let { data } = $props();
 	let { verified } = data;
 
-	let session_data = $state({});
+	let session_data = $state<{
+		step_1?: string[];
+		step_2?: string[];
+		session_id?: string;
+		webauthn_data?: string | null;
+	}>({});
 	let step = $state(0);
 	let selected_method = $state(null);
 	let done = $state(false);
@@ -49,35 +54,13 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	});
 
-	const check_auto = (stp: number) => {
-		if (stp === 1) {
-			if (!browserSupportsWebAuthn()) {
-				for (let i = 0; i < session_data.step_1.length; i++) {
-					if (session_data.step_1[i] === 'PASSKEY') {
-						session_data.step_1.splice(i, 1);
-					}
-				}
-				session_data.step_1 = session_data.step_1;
-			}
-			if (session_data.step_1.length === 1) {
-				selected_method = session_data.step_1[0];
-			}
-		}
-		if (stp === 2) {
-			if (!browserSupportsWebAuthn()) {
-				for (let i = 0; i < session_data.step_2.length; i++) {
-					if (session_data.step_2[i] === 'PASSKEY') {
-						session_data.step_2.splice(i, 1);
-					}
-				}
-				session_data.step_2 = session_data.step_2;
-			}
-			if (session_data.step_2.length === 1) {
-				selected_method = session_data.step_2[0];
-			}
-		}
-	};
-	$effect(() => check_auto(step));
+	$effect(() => {
+		const methods = step === 1 ? session_data.step_1 : step === 2 ? session_data.step_2 : [];
+		const available = (methods ?? []).filter(
+			(method) => method !== 'PASSKEY' || browserSupportsWebAuthn()
+		);
+		if (available.length === 1) selected_method = available[0];
+	});
 </script>
 
 <svelte:head>
@@ -88,9 +71,7 @@ SPDX-License-Identifier: MPL-2.0
 		<VerifiedBadge />
 	{/if}
 
-	<div
-		class="cq-card w-full max-w-md mx-auto overflow-hidden"
-	>
+	<div class="cq-card w-full max-w-md mx-auto overflow-hidden">
 		{#if step === 0}
 			<!--			<p>StartWindow</p>-->
 			<div transition:slide|global>

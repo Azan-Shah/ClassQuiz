@@ -5,47 +5,16 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { Question } from '$lib/quiz_types';
-	import { getLocalization } from '$lib/i18n';
+    import { getLocalization } from '$lib/i18n';
 
-	const { t } = getLocalization();
-
-	interface Props {
-		scores: {
-			[key: string]: string;
-		};
-		title: string;
-		timestamp: string;
-	}
-
-	let { scores, title, timestamp }: Props = $props();
-
-	const usernames = Object.keys(scores);
-
-	const get_average_final_score = () => {
-		let score_data = 0;
-		for (const username of usernames) {
-			score_data += parseInt(scores[username]);
-		}
-		return score_data / usernames.length;
-	};
+    let { scores, timestamp }: { scores: Record<string, number | string>; timestamp: string } = $props();
+    const { t } = getLocalization();
+    const values = $derived(Object.values(scores).map(Number).filter(Number.isFinite));
+    const average = $derived(values.length ? Math.round(values.reduce((total, score) => total + score, 0) / values.length) : null);
 </script>
 
-<div class="w-full">
-	<div class="flex justify-center w-full">
-		<p class="text-3xl w-5/6 text-center">
-			{@html $t('results_page.general_overview.sentence', {
-				title,
-				date: new Date(timestamp).toLocaleString(),
-				player_count: usernames.length,
-				average_score: get_average_final_score().toFixed(0)
-			})}
-		</p>
-	</div>
-</div>
-
-<style>
-	underline {
-		text-decoration: underline;
-	}
-</style>
+<dl class="cq-card grid gap-4 p-4 sm:grid-cols-3">
+    <div><dt class="cq-muted">Played on</dt><dd class="font-semibold"><time datetime={timestamp}>{new Date(timestamp).toLocaleString()}</time></dd></div>
+    <div><dt class="cq-muted">{$t('words.player_plural')}</dt><dd class="font-semibold">{Object.keys(scores).length}</dd></div>
+    <div><dt class="cq-muted">Average score</dt><dd class="font-semibold">{average ?? '—'}</dd></div>
+</dl>

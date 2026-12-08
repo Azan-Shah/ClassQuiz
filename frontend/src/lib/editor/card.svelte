@@ -30,7 +30,6 @@ SPDX-License-Identifier: MPL-2.0
 	interface Props {
 		data: EditorData;
 		selected_question: number;
-		edit_id: string;
 		editing_language: string;
 		base_questions: Question[];
 	}
@@ -38,7 +37,6 @@ SPDX-License-Identifier: MPL-2.0
 	let {
 		data = $bindable(),
 		selected_question = $bindable(),
-		edit_id = $bindable(),
 		editing_language = $bindable(),
 		base_questions
 	}: Props = $props();
@@ -63,31 +61,9 @@ SPDX-License-Identifier: MPL-2.0
 		);
 	});
 
-	/*eslint no-unused-vars: ["error", { "argsIgnorePattern": "^_" }]*/
-	const correctTimeInput = (_) => {
-		const question = base_questions[selected_question];
-		if (question === undefined) {
-			return;
-		}
-		let time = question.time;
-		if (time === null || time === undefined) {
-			question.time = '';
-			time = '';
-		}
-		// Older Kahoot imports stored times like "20.0"; truncating those below would give "20."
-		if (typeof time === 'string' && time.includes('.') && Number.isFinite(Number(time))) {
-			question.time = String(Math.round(Number(time)));
-		}
-		if (question.time > 3) {
-			question.time = question.time.toString().slice(0, 3);
-		}
-	};
 	const set_unique = () => {
 		unique = {};
 	};
-	run(() => {
-		correctTimeInput(base_questions[selected_question]?.time);
-	});
 	run(() => {
 		selected_question;
 		set_unique();
@@ -167,7 +143,7 @@ SPDX-License-Identifier: MPL-2.0
 									'questions[].question'
 								).isValidSync(data.questions[selected_question].question)}
 							>
-								<c.default bind:text={data.questions[selected_question].question} />
+								<c.default label="Question text" bind:text={data.questions[selected_question].question} />
 							</div>
 						{/await}
 					{/key}
@@ -210,7 +186,6 @@ SPDX-License-Identifier: MPL-2.0
 					{:then c}
 						<c.default
 							bind:modalOpen={uppyOpen}
-							bind:edit_id
 							bind:data={base_data}
 							bind:selected_question
 							video_upload={true}
@@ -225,7 +200,8 @@ SPDX-License-Identifier: MPL-2.0
 							max="999"
 							min="1"
 							class="cq-input w-full"
-							bind:value={base_questions[selected_question].time}
+							value={base_questions[selected_question].time}
+							oninput={(event) => base_questions[selected_question].time = event.currentTarget.value}
 						/>
 					</label>
 					{#if [QuizQuestionType.ABCD, QuizQuestionType.RANGE, QuizQuestionType.TEXT, QuizQuestionType.ORDER, QuizQuestionType.CHECK].includes(type ?? QuizQuestionType.ABCD)}

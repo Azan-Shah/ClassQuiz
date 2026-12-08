@@ -13,6 +13,12 @@ SPDX-License-Identifier: MPL-2.0
 	}
 
 	let { data }: Props = $props();
+
+	function page_url(number: number) {
+		const params = new URLSearchParams({ page: String(number) });
+		if (data.all) params.set('all', 'true');
+		return `/moderation?${params}`;
+	}
 </script>
 
 <div class="flex flex-col p-2">
@@ -45,17 +51,19 @@ SPDX-License-Identifier: MPL-2.0
 				>
 			</div>
 		</div>
+	{:else}
+		<p class="cq-muted p-3">No quizzes on this page.</p>
 	{/each}
 </div>
 <div class="flex">
 	<div class="grid grid-cols-3 mx-auto">
-		<BrownButton disabled={data.page === '1'} href="/moderation?page={parseInt(data.page) + 1}"
+		<BrownButton disabled={data.page <= 1} href={page_url(data.page - 1)}
 			>Previous Page</BrownButton
 		>
 		<p class="m-auto">Page {data.page}</p>
 		<BrownButton
 			disabled={data.quizzes.length !== 20}
-			href="/moderation?page={parseInt(data.page) - 1}">Next Page</BrownButton
+			href={page_url(data.page + 1)}>Next Page</BrownButton
 		>
 	</div>
 </div>

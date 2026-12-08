@@ -326,3 +326,37 @@ SPDX-License-Identifier: MPL-2.0
 		transition-duration: 0.01ms !important;
 	}
 }
+
+/* Keep long content and tables within their own reading areas. */
+.cq-wrap { min-width: 0; overflow-wrap: anywhere; }
+.cq-workspace-title { overflow-wrap: anywhere; }
+.cq-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
+.cq-table-wrap table { width: 100%; }
+.cq-table-wrap th,
+.cq-table-wrap td { padding: .65rem; text-align: start; vertical-align: top; }
+.cq-dialog {
+	width: min(100% - 1.5rem, 32rem);
+	max-height: calc(100dvh - 1.5rem);
+	margin: auto;
+	padding: clamp(.9rem, 3vw, 1.5rem);
+	overflow: auto;
+	color: var(--cq-ink);
+}
+.cq-dialog-wide { width: min(100% - 1.5rem, 56rem); }
+.cq-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.cq-error { color: var(--cq-danger); overflow-wrap: anywhere; }
+.cq-success { color: var(--cq-success); overflow-wrap: anywhere; }
+.cq-workspace pre { max-width: 100%; overflow: auto; }
+
+@media (forced-colors: active) {
+	.cq-button, .cq-input, .cq-card, .cq-answer, .cq-status {
+		border-color: ButtonText;
+	}
+	.cq-button:disabled,
+	.cq-button[aria-disabled='true'] { opacity: 1; color: GrayText; border-color: GrayText; }
+	.cq-button[aria-pressed='true'], .cq-answer[aria-pressed='true'], [role='tab'][aria-selected='true'] {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+	:focus-visible { outline: 2px solid Highlight; }
+}

@@ -391,6 +391,8 @@ class PlayGame(BaseModel):
     background_image: str | None = None
     custom_field: str | None = None
     question_show: bool = False
+    question_results_shown: bool = False
+    question_timer_stopped: bool = False
     finished: bool = False
 
     # This is what the host and player screens put into style="...": quizzes
@@ -574,6 +576,7 @@ class PublicQuizTivityShare(BaseModel):
     id: uuid.UUID
     name: str | None = None
     expire_in: int | None = None
+    expires_at: datetime | None = None
     quiztivity: OnlyId
     user: OnlyId
 
@@ -581,11 +584,12 @@ class PublicQuizTivityShare(BaseModel):
     def from_db_model(cls, data: QuizTivityShare):
         expire_in = None
         if data.expire_at is not None:
-            expire_in = int((data.expire_at - datetime.now()).seconds / 60)
+            expire_in = int((data.expire_at - datetime.now()).total_seconds() / 60)
         return cls(
             id=data.id,
             name=data.name,
             expire_in=expire_in,
+            expires_at=data.expire_at.astimezone() if data.expire_at is not None else None,
             quiztivity=OnlyId(id=data.quiztivity.id),
             user=OnlyId(id=data.user.id),
         )

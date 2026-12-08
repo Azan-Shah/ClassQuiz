@@ -5,10 +5,7 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { fade, fly } from 'svelte/transition';
-	import { bounceOut } from 'svelte/easing';
-	import Spinner from '$lib/Spinner.svelte';
+	import Modal from '$lib/components/Modal.svelte';
 	import { getLocalization } from '$lib/i18n';
 
 	const { t } = getLocalization();
@@ -58,121 +55,74 @@ SPDX-License-Identifier: MPL-2.0
 		clothe_graphic_type: 0
 	});
 
-	const data_keys = Object.keys(data);
+	const data_keys = Object.keys(data) as (keyof typeof item_count)[];
 	let index = $state(0);
-	// let index = 10;
-	let save_finished: undefined | boolean = $state(undefined);
-	let finished = $state(false);
-	const get_image_url = (input_data) => {
-		return `/api/v1/avatar/custom?${new URLSearchParams(input_data).toString()}`;
-	};
+	let field = $derived(data_keys[index]);
+	let review = $state(false);
+	let saving = $state(false);
+	let saved = $state(false);
+	let failure = $state('');
 
-	let image_url = $derived(get_image_url(data));
+	function image_url(overrides: Partial<typeof data> = {}) {
+		const params = new URLSearchParams(Object.entries({ ...data, ...overrides }).map(([key, value]) => [key, String(value)]));
+		return '/api/v1/avatar/custom?' + params;
+	}
 
-	const save_avatar = async () => {
-		save_finished = false;
-		const res = await fetch(`/api/v1/avatar/save?${new URLSearchParams(data).toString()}`, {
-			method: 'POST'
-		});
-		if (res.ok) {
-			save_finished = true;
-		}
-	};
+	async function save() {
+		if (saving || saved) return;
+		saving = true;
+		failure = '';
+		try {
+			const response = await fetch(image_url().replace('/custom?', '/save?'), { method: 'POST' });
+			if (!response.ok) throw new Error();
+			saved = true;
+		} catch { failure = 'Could not save your avatar. Try again.'; }
+		finally { saving = false; }
+	}
 </script>
 
-<div class="h-full">
-	<div class="grid grid-cols-6 overflow-hidden h-full">
-		<div class="border-r-4 border-black h-full">
-			<img src={image_url} />
-		</div>
-		<div class="col-start-2 col-end-7 overflow-scroll">
-			<div class="flex pl-2">
-				<div class="mr-auto">
-					<BrownButton
-						onclick={() => {
-							index = index - 1;
-						}}
-						disabled={index < 1}>{$t('words.back')}</BrownButton
-					>
-				</div>
-				<div class="mx-auto">
-					<h2 class="text-2xl">
-						{translation_map[data_keys[index]]} ({index + 1}/{data_keys.length})
-					</h2>
-				</div>
-				<div class="ml-auto">
-					<BrownButton disabled={index < 11}>{$t('words.finish')}</BrownButton>
-				</div>
-			</div>
-			<div class="grid grid-cols-4">
-				{#each Array.from(Array(item_count[data_keys[index]]).keys()) as key}
-					<button
-						class="hover:opacity-80 transition-all"
-						onclick={() => {
-							data[data_keys[index]] = key;
-							if (index < 11) {
-								index++;
-							} else {
-								save_finished = undefined;
-								finished = true;
-							}
-						}}
-					>
-						<img
-							src={get_image_url({ ...data, [data_keys[index]]: key })}
-							in:fade|global={{ duration: 100 }}
-						/>
+<main class="cq-workspace grid gap-4">
+	<a class="underline justify-self-start" href="/account/settings">← Account settings</a>
+	<h1 class="cq-workspace-title">Edit avatar</h1>
+	<div class="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+		<section class="cq-card p-3 self-start">
+			<h2 class="font-semibold">Preview</h2>
+			<img src={image_url()} class="w-28 max-w-full m-auto" alt="Your avatar preview" />
+		</section>
+		<section class="cq-card p-4 grid gap-3">
+			<label class="grid gap-1">Appearance category
+				<select class="cq-input" bind:value={index}>
+					{#each data_keys as option, i}<option value={i}>{translation_map[option]}</option>{/each}
+				</select>
+			</label>
+			<div class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+				{#each Array.from({ length: item_count[field] }, (_, i) => i) as option}
+					<button type="button" class="cq-button cq-secondary flex-col min-w-0 p-1" aria-pressed={data[field] === option}
+						aria-label={translation_map[field] + ' option ' + (option + 1)}
+						onclick={() => { data[field] = option; saved = false; }}>
+						<img src={image_url({ [field]: option })} class="w-full max-w-18" alt="" loading="lazy" />
+						<span class="text-xs">{data[field] === option ? 'Selected' : option + 1}</span>
 					</button>
 				{/each}
 			</div>
+			<div class="flex flex-wrap gap-2">
+				<button class="cq-button cq-secondary" type="button" disabled={index === 0} onclick={() => (index -= 1)}>Previous category</button>
+				<button class="cq-button cq-secondary" type="button" disabled={index === data_keys.length - 1} onclick={() => (index += 1)}>Next category</button>
+				<button class="cq-button cq-primary" type="button" onclick={() => { failure = ''; review = true; }}>Review avatar</button>
+			</div>
+		</section>
+	</div>
+</main>
+<Modal title="Review avatar" bind:open={review} busy={saving}>
+	<div class="grid gap-3">
+		<img src={image_url()} class="w-40 max-w-full m-auto" alt="Avatar to save" />
+		{#if failure}<p class="cq-error" role="alert">{failure}</p>{/if}
+		{#if saved}<p class="cq-success" role="status">Avatar saved.</p>{/if}
+		<div class="flex flex-wrap gap-2">
+			<button class="cq-button cq-secondary" type="button" disabled={saving} onclick={() => (review = false)}>Back to editing</button>
+			{#if saved}<a class="cq-button cq-secondary" href="/account/settings">Account settings</a>{:else}
+				<button class="cq-button cq-primary" type="button" disabled={saving} onclick={save}>{saving ? 'Saving…' : 'Save avatar'}</button>
+			{/if}
 		</div>
 	</div>
-</div>
-{#if finished}
-	<div
-		class="fixed top-0 left-0 w-full h-full z-30 bg-black/90 flex justify-center flex-col"
-		out:fade|global={{ duration: 200 }}
-		in:fade|global={{ duration: 300 }}
-	>
-		<h1 class="m-auto text-4xl" in:fade|global={{ delay: 3500 }}>
-			{$t('avatar_settings.thats_you')}
-		</h1>
-		<img
-			class="m-auto w-1/2 h-1/2 z-20"
-			src={get_image_url(data)}
-			in:fly|global={{ delay: 500, duration: 4000, y: -500, easing: bounceOut }}
-		/>
-		<div class="m-auto grid grid-cols-2 gap-4" in:fade|global={{ delay: 3500 }}>
-			<BrownButton
-				onclick={() => {
-					index = 0;
-					finished = false;
-				}}>{$t('avatar_settings.start_over')}</BrownButton
-			>
-			<BrownButton onclick={save_avatar} flex={true} disabled={save_finished === true}>
-				{#if save_finished === undefined}{$t('words.save')}
-				{:else if save_finished === true}
-					<svg
-						class="h-6 w-6"
-						aria-hidden="true"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						viewBox="0 0 24 24"
-						xmlns="http://www.w3.org/2000/svg"
-					>
-						<path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
-					</svg>
-				{:else if save_finished === false}
-					<Spinner my_20={false} />
-				{/if}
-			</BrownButton>
-			<BrownButton href="/account/settings">{$t('avatar_settings.go_back')}</BrownButton>
-			<BrownButton
-				onclick={() => {
-					finished = false;
-				}}>{$t('words.close')}</BrownButton
-			>
-		</div>
-	</div>
-{/if}
+</Modal>

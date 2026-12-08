@@ -5,38 +5,26 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import { navbarVisible} from '$lib/stores.svelte.ts';
 	import { page } from '$app/state';
 	import { getLocalization } from '$lib/i18n';
+	import { navbarVisible } from '$lib/stores.svelte.ts';
 
 	navbarVisible.visible = true;
-	let status = page.status;
 	const { t } = getLocalization();
 </script>
 
-<svelte:head>
-	<title>{$t('words.error')} - {status}</title>
-</svelte:head>
-<h1 class="text-6xl text-center">{status}</h1>
-
-{#if status === 404}
-	<p class="text-center">
-		{$t('error_page.404_text')}
-	</p>
-{:else if status === 410}
-	<p class="text-center">
-		{$t('quiztivity.share_expired')}
-	</p>
-{:else}
-	<p class="text-center">
-		{$t('error_page.unknown_error_text')}
-	</p>
-{/if}
-
-<div class="flex justify-center mt-8">
-	<img
-		class="rounded-lg"
-		src="https://http.cat/{status}"
-		alt="Cat representing the {status}-http error code"
-	/>
-</div>
+<main class="cq-workspace">
+	<section class="cq-slide grid gap-4">
+		{#if page.status === 410}
+			<h1 class="cq-slide-title">Activity link expired</h1>
+			<p class="cq-muted">Ask the activity owner for a new link.</p>
+		{:else if page.status === 404 || page.status === 400}
+			<h1 class="cq-slide-title">Activity unavailable</h1>
+			<p class="cq-muted">Check the link or ask the activity owner to send it again.</p>
+		{:else}
+			<h1 class="cq-slide-title">Could not open the activity</h1>
+			<p class="cq-muted">{$t('error_page.unknown_error_text')}</p>
+		{/if}
+		<a class="cq-button cq-secondary justify-self-start" href="/">Home</a>
+	</section>
+</main>

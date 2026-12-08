@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-import type { Player, PlayerAnswer } from '$lib/admin.ts';
-import type { PlayGame } from '$lib/quiz_types';
+import type { Player } from '$lib/admin.ts';
+import type { AnswerReturnData, PlayGame } from '$lib/quiz_types';
 
 /**
  * Interface that include all the game states for the admin page.
@@ -14,12 +14,12 @@ export interface IGameState {
 	players: Player[];
 	player_scores: Record<string, number>;
 	selected_question: number;
-	timer_res: string;
-	question_results: any;
+	timer_res: string | undefined;
+	question_results: AnswerReturnData[] | null;
 	answer_count: number;
 	poll_counts: Record<string, number>;
 	shown_question_now: number;
-	final_results: Array<null> | Array<Array<PlayerAnswer>>;
+	final_results: Record<string, AnswerReturnData[]> | null;
 	game_started: boolean;
 	quiz_data: PlayGame;
 	control_visible: boolean;

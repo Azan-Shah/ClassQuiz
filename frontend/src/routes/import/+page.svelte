@@ -3,261 +3,114 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 
 SPDX-License-Identifier: MPL-2.0
 -->
-
 <script lang="ts">
-	import { getLocalization } from '$lib/i18n';
-	import { navbarVisible } from '$lib/stores.svelte.ts';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { is_id } from '$lib/ids';
 
-	navbarVisible.visible = true;
+	let kahoot_url = $state(page.url.searchParams.get('url') ?? '');
+	let files = $state<FileList>();
+	let url_pending = $state(false);
+	let file_pending = $state(false);
+	let url_error = $state('');
+	let file_error = $state('');
+	let imported = $state('');
 
-	const { t } = getLocalization();
-	let url_input = $state('');
-	let file_input: File[] = $state();
-	let kahoot_regex = /^https:\/\/create\.kahoot\.it\/details\/.*\/?([a-zA-Z-\d]{36})\/?$/;
+	function kahoot_id(value: string) {
+		try {
+			const url = new URL(value.trim());
+			const pieces = url.pathname.split('/').filter(Boolean);
+			const id = pieces.at(-1);
+			if (url.origin === 'https://create.kahoot.it' && pieces[0] === 'details' && is_id(id)) return id;
+		} catch { /* Show the URL hint on submit. */ }
+	}
 
-	let url_valid = $derived(kahoot_regex.test(url_input));
-	let is_loading = $state(false);
-
-	const submit = async (e: Event) => {
-		e.preventDefault();
-		if (!url_valid) {
-			return;
-		}
-		is_loading = true;
-		const regex_res = kahoot_regex.exec(url_input);
-		const res = await fetch(`/api/v1/quiz/import/${regex_res[1]}`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json'
+	async function import_url(event: SubmitEvent) {
+		event.preventDefault();
+		if (url_pending || imported) return;
+		const id = kahoot_id(kahoot_url);
+		if (!id) { url_error = 'Use a Kahoot details link ending with the quiz ID.'; return; }
+		url_error = '';
+		url_pending = true;
+		try {
+			const response = await fetch('/api/v1/quiz/import/' + encodeURIComponent(id), { method: 'POST' });
+			if (!response.ok) {
+				url_error = response.status === 403 ? 'This Kahoot may be private. Check its sharing settings.'
+					: response.status === 400 ? 'This quiz could not be imported. Check the link and quiz format.'
+					: 'Could not import this quiz. Try again.';
+				return;
 			}
-		});
+			imported = 'Kahoot quiz imported.';
+		} catch { url_error = 'Could not reach ClassQuiz. Try again.'; }
+		finally { url_pending = false; }
+	}
 
-		if (res.status === 200) {
-			window.location.href = '/dashboard';
-		} else if (res.status === 400) {
-			/*			alertModal.set({
-				open: true,
-				title: 'Import failed',
-				body: "This quiz isn't (yet) supported!"
-			});*/
-			alert("This quiz isn't (yet) supported!");
-		} else if (res.status === 403) {
-			/*			alertModal.set({
-				open: true,
-				title: 'Import failed',
-				body: 'Unknown error while importing the quiz!'
-			});*/
-			alert('Quiz is probably private!');
-		} else {
-			alert(`Kahoot replied with ${res.status}`);
-		}
-		is_loading = false;
-	};
-
-	const file_submit = async (e: Event) => {
-		e.preventDefault();
-		is_loading = true;
-		const formdata = new FormData();
-		formdata.append('file', file_input[0]);
-		let res;
-		if (file_input[0].name.includes('.xlsx')) {
-			res = await fetch('/api/v1/quiz/excel-import', {
-				method: 'POST',
-				body: formdata
-			});
-		} else if (file_input[0].name.includes('.cqa')) {
-			res = await fetch('/api/v1/eximport/', {
-				method: 'POST',
-				body: formdata
-			});
-		} else {
-			alert('Wrong file type');
-			is_loading = false;
+	async function import_file(event: SubmitEvent) {
+		event.preventDefault();
+		if (file_pending || imported) return;
+		const file = files?.[0];
+		const extension = file?.name.split('.').at(-1)?.toLowerCase();
+		if (!file || (extension !== 'xlsx' && extension !== 'cqa')) {
+			file_error = 'Choose a ClassQuiz (.cqa) or Excel (.xlsx) file.';
 			return;
 		}
-
-		if (res.status === 200) {
-			window.location.href = '/dashboard';
-		} else {
-			/*			alertModal.set({
-				open: true,
-				title: 'Import failed',
-				body: 'Something went wrong!'
-			});*/
-			alert('Something went wrong!');
-		}
-		is_loading = false;
-	};
-
-	onMount(() => {
-		let url_from_path = page.url.searchParams.get('url');
-		if (url_from_path === '') {
-			url_from_path = null;
-		}
-		url_input = url_from_path ?? '';
-	});
+		file_error = '';
+		file_pending = true;
+		try {
+			const body = new FormData();
+			body.append('file', file);
+			const response = await fetch(extension === 'xlsx' ? '/api/v1/quiz/excel-import' : '/api/v1/eximport/', {
+				method: 'POST', body
+			});
+			if (!response.ok) {
+				file_error = 'Could not import this file. Check its format or try again.';
+				return;
+			}
+			imported = 'Quiz file imported.';
+		} catch { file_error = 'Could not reach ClassQuiz. Try again.'; }
+		finally { file_pending = false; }
+	}
 </script>
 
-<svelte:head>
-	<title>ClassQuiz - Import</title>
-</svelte:head>
-
-<div class="cq-workspace flex items-center justify-center">
-	<div>
-		<span class="p-4"></span>
-
-		<div
-			class="cq-card w-full max-w-5xl mx-auto overflow-hidden"
-		>
-			<div class="px-6 py-4">
-				<h2 class="text-3xl font-bold text-center text-gray-700 dark:text-white">
-					{$t('words.import')}
-				</h2>
-
-				<!--				<h3 class="mt-1 text-xl font-medium text-center text-gray-600 dark:text-gray-200">
-									Welcome Back
-								</h3>-->
-
-				<!--				<p class="mt-1 text-center text-gray-500 dark:text-gray-400">
-									Login or create account
-								</p>-->
-				<div class="grid grid-cols-2">
-					<form onsubmit={submit}>
-						<div class="w-full mt-4 h-full flex flex-col">
-							<h2 class="text-center text-2xl">{$t('import_page.a_kahoot_quiz')}</h2>
-							<div class="dark:bg-gray-800 bg-white p-4 rounded-lg">
-								<div class="relative bg-inherit w-full">
-									<input
-										id="url"
-										bind:value={url_input}
-										name="email"
-										type="url"
-										class="w-full peer bg-transparent h-10 rounded-lg text-gray-700 dark:text-white placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-hidden focus:border-rose-600"
-										placeholder="https://create.kahoot.it/details/something"
-										class:ring-red-700={!url_valid}
-										class:ring-green-600={url_valid}
-									/>
-									<label
-										for="url"
-										class="absolute cursor-text left-0 -top-3 text-sm text-gray-700 dark:text-white bg-inherit mx-1 px-1 peer-placeholder-shown:text-base peer-placeholder-shown:text-gray-500 peer-placeholder-shown:top-2 peer-focus:-top-3 peer-focus:text-sky-600 peer-focus:text-sm transition-all"
-									>
-										{$t('words.url')}
-									</label>
-									<p class="text-sm">
-										{$t('import_page.url_should_look_like_this')}
-									</p>
-								</div>
-								<p class="mt-2">
-									{$t('import_page.side_import_kahoot')}
-								</p>
-							</div>
-
-							<div class="flex items-center justify-center mt-auto">
-								<span></span>
-
-								<button
-									class="px-4 py-2 leading-5 text-white transition-colors duration-200 transform bg-gray-700 rounded-sm hover:bg-gray-600 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-									disabled={!url_valid || is_loading}
-									type="submit"
-								>
-									{#if is_loading}
-										<svg
-											class="h-4 w-4 animate-spin mx-auto"
-											viewBox="3 3 18 18"
-										>
-											<path
-												class="fill-black"
-												d="M12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5ZM3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12Z"
-											/>
-											<path
-												class="fill-blue-100"
-												d="M16.9497 7.05015C14.2161 4.31648 9.78392 4.31648 7.05025 7.05015C6.65973 7.44067 6.02656 7.44067 5.63604 7.05015C5.24551 6.65962 5.24551 6.02646 5.63604 5.63593C9.15076 2.12121 14.8492 2.12121 18.364 5.63593C18.7545 6.02646 18.7545 6.65962 18.364 7.05015C17.9734 7.44067 17.3403 7.44067 16.9497 7.05015Z"
-											/>
-										</svg>
-									{:else}
-										{$t('words.submit')}
-									{/if}
-								</button>
-							</div>
-						</div>
-					</form>
-					<form onsubmit={file_submit}>
-						<div class="w-full mt-4 border-l-2 border-gray-600 h-full flex flex-col">
-							<h2 class="text-center text-2xl">{$t('import_page.classquiz_quiz')}</h2>
-							<div class="dark:bg-gray-800 bg-white p-4 rounded-lg">
-								<div class="relative bg-inherit w-full">
-									<input
-										id="file"
-										bind:files={file_input}
-										name="file"
-										type="file"
-										accept=".cqa,.xlsx"
-										class="w-full peer bg-transparent h-10 rounded-lg py-1.5 text-gray-700 dark:text-white placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-hidden focus:border-rose-600"
-										class:ring-red-700={!file_input}
-										class:ring-green-600={file_input}
-									/>
-									<p class="text-sm">{$t('import_page.upload_file_ending')}</p>
-								</div>
-								<p class="mt-2">
-									{$t('import_page.this_side_classquiz')}
-									<br />
-									{$t('import_page.this_side_classquiz_excel')}
-								</p>
-								<a
-									class="text-sm underline font-bold text-blue-500 dark:text-blue-400"
-									download
-									href="https://blog.web.garage.realux.mawoka.eu/classquiz/ClassQuizImportTemplate.xlsx"
-									>{$t('import_page.download_template_here')}</a
-								>
-							</div>
-
-							<div class="flex items-center justify-center mt-auto">
-								<span></span>
-
-								<button
-									class="px-4 py-2 leading-5 text-white transition-colors duration-200 transform bg-gray-700 rounded-sm hover:bg-gray-600 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-									disabled={!file_input || is_loading}
-									type="submit"
-								>
-									{#if is_loading}
-										<svg
-											class="h-4 w-4 animate-spin mx-auto"
-											viewBox="3 3 18 18"
-										>
-											<path
-												class="fill-black"
-												d="M12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5ZM3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12Z"
-											/>
-											<path
-												class="fill-blue-100"
-												d="M16.9497 7.05015C14.2161 4.31648 9.78392 4.31648 7.05025 7.05015C6.65973 7.44067 6.02656 7.44067 5.63604 7.05015C5.24551 6.65962 5.24551 6.02646 5.63604 5.63593C9.15076 2.12121 14.8492 2.12121 18.364 5.63593C18.7545 6.02646 18.7545 6.65962 18.364 7.05015C17.9734 7.44067 17.3403 7.44067 16.9497 7.05015Z"
-											/>
-										</svg>
-									{:else}
-										{$t('words.submit')}
-									{/if}
-								</button>
-							</div>
-						</div>
-					</form>
-				</div>
-			</div>
-			<div
-				class="flex items-center justify-center py-4 text-center bg-gray-50 dark:bg-gray-700 mt-4"
-			>
-				<span class="text-sm text-gray-600 dark:text-gray-200"
-					>{$t('import_page.need_help')}</span
-				>
-
-				<a
-					href="/docs/import-from-kahoot"
-					class="mx-2 text-sm font-bold text-blue-500 dark:text-blue-400 hover:underline transition-all"
-					>{$t('import_page.visit_docs')}</a
-				>
+<svelte:head><title>ClassQuiz - Import</title></svelte:head>
+<main class="cq-workspace grid gap-4">
+	<h1 class="cq-workspace-title">Import a quiz</h1>
+	{#if imported}
+		<div class="cq-card p-4 grid gap-3">
+			<p class="cq-success" role="status">{imported} Find it in your dashboard.</p>
+			<div class="flex flex-wrap gap-2">
+				<button class="cq-button cq-primary" type="button" onclick={() => goto('/dashboard')}>Go to dashboard</button>
+				<button class="cq-button cq-secondary" type="button" onclick={() => { imported = ''; kahoot_url = ''; files = undefined; url_error = ''; file_error = ''; }}>Import another quiz</button>
 			</div>
 		</div>
-	</div>
-</div>
-<!--{/if}-->
+	{:else}
+		<div class="grid gap-4 md:grid-cols-2">
+			<form class="cq-card p-4 grid content-start gap-3 min-w-0" onsubmit={import_url}>
+				<h2 class="text-xl font-bold">Import from Kahoot</h2>
+				<label class="grid gap-1">Kahoot details link
+					<input class="cq-input w-full" type="url" required bind:value={kahoot_url}
+						disabled={url_pending} aria-describedby="kahoot-hint" oninput={() => (url_error = '')} />
+				</label>
+				<p class="cq-muted text-sm cq-wrap" id="kahoot-hint">Use the link from create.kahoot.it/details/.</p>
+				{#if url_error}<p class="cq-error" role="alert">{url_error}</p>{/if}
+				<button class="cq-button cq-primary justify-self-start" type="submit" disabled={url_pending || file_pending}>
+					{url_pending ? 'Importing…' : 'Import from Kahoot'}
+				</button>
+			</form>
+			<form class="cq-card p-4 grid content-start gap-3 min-w-0" onsubmit={import_file}>
+				<h2 class="text-xl font-bold">Import from a file</h2>
+				<label class="grid gap-1">Quiz file
+					<input type="file" accept=".cqa,.xlsx" bind:files class="cq-input w-full max-w-full"
+						required disabled={file_pending} aria-describedby="format-hint" onchange={() => (file_error = '')} />
+				</label>
+				<p class="cq-muted text-sm" id="format-hint">ClassQuiz (.cqa) or Excel (.xlsx).</p>
+				<a class="underline justify-self-start" href="https://blog.web.garage.realux.mawoka.eu/classquiz/ClassQuizImportTemplate.xlsx" download>Download Excel template</a>
+				{#if file_error}<p class="cq-error" role="alert">{file_error}</p>{/if}
+				<button class="cq-button cq-primary justify-self-start" type="submit" disabled={file_pending || url_pending}>
+					{file_pending ? 'Importing…' : 'Upload quiz file'}
+				</button>
+			</form>
+		</div>
+	{/if}
+	<a class="underline justify-self-start" href="/docs/import-from-kahoot">Import help</a>
+</main>

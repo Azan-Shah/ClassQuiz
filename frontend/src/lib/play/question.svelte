@@ -29,6 +29,8 @@ SPDX-License-Identifier: MPL-2.0
 		question_index: string | number;
 		solution: unknown;
 		time_left?: number;
+		answer_submitted?: boolean;
+		ready?: boolean;
 		selected_language?: string;
 		default_language?: string;
 		translations?: Record<string, ReturnQuestion>;
@@ -40,6 +42,8 @@ SPDX-License-Identifier: MPL-2.0
 		question_index,
 		solution,
 		time_left,
+		answer_submitted = false,
+		ready = true,
 		selected_language,
 		translations
 	}: Props = $props();
@@ -48,7 +52,10 @@ SPDX-License-Identifier: MPL-2.0
 	const mode = question.type ?? QuizQuestionType.ABCD;
 	const total_seconds = Number(question.time);
 	let timer_res = $state(Number(time_left ?? total_seconds));
-	let submitted = $state(false);
+	let submitted = $state(answer_submitted);
+	let pending = $state(false);
+	let closed = $state(false);
+	let disabled = $derived(submitted || pending || closed || timer_res === 0 || !ready);
 	let active_answer = $state<string>();
 	let checked = $state<string>();
 	let text_input = $state('');
@@ -87,11 +94,13 @@ SPDX-License-Identifier: MPL-2.0
 			timer_res = 0;
 		};
 		const inactive = () => {
-			error = 'This question is closed.';
+			closed = true;
+			pending = false;
 			stop();
 		};
 		socket.on('everyone_answered', stop);
 		socket.on('question_not_active', inactive);
+		socket.on('already_replied', confirmed);
 		const ends_at = Date.now() + Math.max(timer_res, 0) * 1000;
 		const interval = setInterval(() => {
 			if (timer_res > 0) timer_res = Math.max(0, Math.ceil((ends_at - Date.now()) / 1000));
@@ -101,6 +110,7 @@ SPDX-License-Identifier: MPL-2.0
 			motion.removeEventListener('change', update_motion);
 			socket.off('everyone_answered', stop);
 			socket.off('question_not_active', inactive);
+			socket.off('already_replied', confirmed);
 		};
 	});
 
@@ -108,21 +118,31 @@ SPDX-License-Identifier: MPL-2.0
 		if (solution !== undefined) timer_res = 0;
 	});
 
-	$effect(() => {
-		if (mode === QuizQuestionType.RANGE && timer_res === 0 && !submitted && !error) {
-			submit(String(slider_value[0]));
-		}
-	});
-
-	function submit(answer: string, complex_answer?: string | { answer: string }[]) {
-		if (submitted) return;
+	function confirmed() {
+		pending = false;
 		submitted = true;
+		error = '';
+	}
+
+	async function submit(answer: string, complex_answer?: string | { answer: string }[]) {
+		if (disabled || !socket.connected) return;
+		pending = true;
 		active_answer = answer;
-		socket.emit('submit_answer', {
-			question_index,
-			answer,
-			...(complex_answer === undefined ? {} : { complex_answer })
-		});
+		error = '';
+		try {
+			const response: { status?: string } = await socket.timeout(6000).emitWithAck('submit_answer', {
+				question_index,
+				answer,
+				...(complex_answer === undefined ? {} : { complex_answer })
+			});
+			if (response?.status === 'accepted') confirmed();
+			else if (response?.status === 'closed') {
+				closed = true;
+				timer_res = 0;
+			} else if (!submitted) error = 'Could not confirm your answer. Try again while time remains.';
+		} catch {
+			if (!submitted) error = 'Could not confirm your answer. Try again while time remains.';
+		} finally { pending = false; }
 	}
 
 	function move_option(from: number, to: number) {
@@ -159,13 +179,15 @@ SPDX-License-Identifier: MPL-2.0
 			css_classes="max-h-[30dvh] object-contain rounded-lg mt-4"
 		/>
 	{/if}
-	{#if error}
-		<p class="cq-status mt-5" role="alert">{error}</p>
+	{#if pending}
+		<p class="cq-status mt-5" role="status">Sending your {mode === QuizQuestionType.VOTING ? 'vote' : 'answer'}…</p>
 	{:else if submitted}
-		<p class="cq-status mt-5" style:color="var(--cq-success)" role="status">Answer submitted</p>
-	{:else if timer_res === 0}
-		<p class="cq-status mt-5" role="status">Time is up</p>
+		<p class="cq-status cq-success mt-5" role="status">{mode === QuizQuestionType.VOTING ? 'Vote recorded' : 'Answer recorded'}. Waiting for the next slide.</p>
+	{:else if closed || timer_res === 0}
+		<p class="cq-status mt-5" role="status">{mode === QuizQuestionType.VOTING ? 'Voting closed' : 'Time is up'}. Waiting for the presenter.</p>
 	{/if}
+	{#if error}<p class="cq-error mt-3" role="alert">{error}</p>{/if}
+	{#if mode === QuizQuestionType.RANGE && !disabled}<p class="cq-muted mt-3">Choose a value and submit it before time runs out.</p>{/if}
 
 	{#if timer_res > 0 || submitted}
 		<div class="mt-6 grid gap-3">
@@ -178,7 +200,7 @@ SPDX-License-Identifier: MPL-2.0
 						<button
 							class="cq-answer"
 							type="button"
-							disabled={submitted || timer_res === 0}
+							{disabled}
 							aria-pressed={submitted && active_answer === answer.answer}
 							onclick={() => submit(answer.answer)}
 						>
@@ -209,12 +231,12 @@ SPDX-License-Identifier: MPL-2.0
 					{selected_language}
 					{translations}
 					bind:selected_answer={checked}
-					disabled={submitted || timer_res === 0}
+					{disabled}
 				/>
 				<button
 					class="cq-button cq-primary sm:justify-self-start"
 					type="button"
-					disabled={!checked || submitted || timer_res === 0}
+					disabled={!checked || disabled}
 					onclick={() => checked && submit(checked)}>{$t('words.submit')}</button
 				>
 			{:else if mode === QuizQuestionType.TEXT}
@@ -231,11 +253,11 @@ SPDX-License-Identifier: MPL-2.0
 						id="participant-answer"
 						type="text"
 						bind:value={text_input}
-						disabled={submitted || timer_res === 0}
+						{disabled}
 					/>
 					<button
 						class="cq-button cq-primary sm:justify-self-start"
-						disabled={!text_input || submitted || timer_res === 0}
+						disabled={!text_input || disabled}
 						>{$t('words.submit')}</button
 					>
 				</form>
@@ -246,7 +268,7 @@ SPDX-License-Identifier: MPL-2.0
 					<p class="cq-muted cq-numeric font-semibold">
 						Selected value {slider_value[0]}
 					</p>
-					<div inert={submitted || timer_res === 0} class="px-3 py-4">
+					<div inert={disabled} class="px-3 py-4">
 						<Slider.default
 							bind:values={slider_value}
 							min={bounds.min}
@@ -260,7 +282,7 @@ SPDX-License-Identifier: MPL-2.0
 					<button
 						class="cq-button cq-primary sm:justify-self-start"
 						type="button"
-						disabled={submitted || timer_res === 0}
+						{disabled}
 						onclick={() => submit(String(slider_value[0]))}>{$t('words.submit')}</button
 					>
 				{/await}
@@ -278,15 +300,15 @@ SPDX-License-Identifier: MPL-2.0
 								<button
 									type="button"
 									class="cq-button cq-secondary"
-									aria-label="Move item up"
-									disabled={index === 0 || submitted}
+									aria-label="Move {answer.answer} up"
+									disabled={index === 0 || disabled}
 									onclick={() => move_option(index, index - 1)}>↑</button
 								>
 								<button
 									type="button"
 									class="cq-button cq-secondary"
-									aria-label="Move item down"
-									disabled={index === ordered.length - 1 || submitted}
+									aria-label="Move {answer.answer} down"
+									disabled={index === ordered.length - 1 || disabled}
 									onclick={() => move_option(index, index + 1)}>↓</button
 								>
 							</div>
@@ -296,7 +318,7 @@ SPDX-License-Identifier: MPL-2.0
 				<button
 					class="cq-button cq-primary sm:justify-self-start"
 					type="button"
-					disabled={submitted || timer_res === 0}
+					{disabled}
 					onclick={() =>
 						submit(
 							'a',

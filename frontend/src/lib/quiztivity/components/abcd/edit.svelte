@@ -1,94 +1,21 @@
-<!--
-SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-
-SPDX-License-Identifier: MPL-2.0
--->
-
 <script lang="ts">
 	import type { Abcd } from '$lib/quiztivity/types';
-	import { getLocalization } from '$lib/i18n';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-
-	interface Props {
-		data: Abcd | undefined;
-	}
-
-	let { data = $bindable() }: Props = $props();
-
-	if (!data) {
-		data = {
-			question: '',
-			answers: []
-		};
-	}
-
-	const { t } = getLocalization();
+	let { data = $bindable() }: { data?: Abcd } = $props();
+	data ??= { question: '', answers: [] };
 </script>
 
-<div>
-	<div class="flex justify-center">
-		<input
-			class="bg-transparent outline-hidden text-3xl text-center"
-			placeholder="Enter question here..."
-			bind:value={data.question}
-		/>
-	</div>
-	<div class="grid grid-cols-2 m-4 gap-4">
-		{#each data.answers as answer}
-			<div class="rounded-sm p-6 bg-gray-700 flex">
-				<input
-					bind:value={answer.answer}
-					class="w-full my-auto bg-transparent outline-hidden text-center text-white"
-					placeholder="Enter answer here"
-				/>
-				<button
-					type="button"
-					onclick={() => {
-						answer.correct = !answer.correct;
-					}}
-				>
-					{#if answer.correct}
-						<svg
-							class="w-6 h-6 inline-block text-white"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-							xmlns="http://www.w3.org/2000/svg"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-					{:else}
-						<svg
-							class="w-6 h-6 inline-block text-white"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-							xmlns="http://www.w3.org/2000/svg"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-					{/if}
-				</button>
+<div class="grid gap-3">
+	<label class="grid gap-1">Question <input class="cq-input w-full" bind:value={data.question} /></label>
+	{#each data.answers as answer, index}
+		<div class="cq-card p-3 grid gap-2">
+			<label class="grid gap-1">Answer {index + 1} <input class="cq-input w-full" bind:value={answer.answer} /></label>
+			<div class="flex flex-wrap items-center gap-2 justify-between">
+				<label class="inline-flex items-center gap-2"><input type="checkbox" bind:checked={answer.correct} /> Correct answer</label>
+				<button class="cq-button cq-secondary" type="button" aria-label="Remove answer {index + 1}" onclick={() => data?.answers.splice(index, 1)}>Remove</button>
 			</div>
-		{/each}
-		{#if data.answers.length < 4}
-			<div class="rounded-sm p-6 bg-gray-700">
-				<BrownButton
-					onclick={() => {
-						data.answers = [...data.answers, { ...{ answer: '', correct: false } }];
-					}}>{$t('editor_page.add_an_answer')}</BrownButton
-				>
-			</div>
-		{/if}
-	</div>
+		</div>
+	{/each}
+	{#if data.answers.length < 4}
+		<button class="cq-button cq-secondary justify-self-start" type="button" onclick={() => data?.answers.push({ answer: '', correct: false })}>Add answer</button>
+	{/if}
 </div>

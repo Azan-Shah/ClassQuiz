@@ -16,9 +16,13 @@ SPDX-License-Identifier: MPL-2.0
 	navbarVisible.visible = true;
 </script>
 
-<div class="min-h-screen flex flex-col">
+<div class="docs-content min-h-screen min-w-0 flex flex-col cq-wrap">
 	{@render children?.()}
 </div>
 <div class="pt-4">
 	<Footer />
 </div>
+
+<style>
+	.docs-content :global(pre) { max-width: 100%; overflow-x: auto; }
+</style>

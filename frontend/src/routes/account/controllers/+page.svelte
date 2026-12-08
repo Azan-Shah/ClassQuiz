@@ -5,84 +5,44 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { PageData } from './$types';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { getLocalization } from '$lib/i18n';
-	const { t } = getLocalization();
-	interface Props {
-		data: PageData;
-	}
+    import { invalidateAll } from '$app/navigation';
+    import { getLocalization } from '$lib/i18n';
+    import type { PageData } from './$types';
 
-	let { data }: Props = $props();
-
-	const controllers: [] = data.controllers;
+    let { data }: { data: PageData } = $props();
+    const { t } = getLocalization();
+    let retrying = $state(false);
+    async function retry() {
+        retrying = true;
+        try { await invalidateAll(); }
+        finally { retrying = false; }
+    }
 </script>
 
-<div class="w-full h-full">
-	{#if controllers.length === 0}
-		<div class="w-full h-full flex">
-			<div class="m-auto">
-				<BrownButton href="/account/controllers/add"
-					>{$t('controllers.add_new_controller')}</BrownButton
-				>
-			</div>
-		</div>
-	{:else}
-		<div class="p-2">
-			<div class="flex">
-				<div class="mx-auto">
-					<BrownButton href="/account/controllers/add"
-						>{$t('controllers.add_new_controller')}</BrownButton
-					>
-				</div>
-			</div>
-			<table class="w-full">
-				<thead>
-					<tr class="border-b-2 dark:border-gray-500 text-left border-gray-300">
-						<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
-							>{$t('words.name')}</th
-						>
-						<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
-							>{$t('controllers.player_name')}
-						</th>
-						<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
-							>{$t('controllers.first_seen')}
-						</th>
-						<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
-							>{$t('controllers.last_seen')}
-						</th>
-						<th class="mx-auto p-1">{$t('words.version')}</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each data.controllers as controller}
-						<tr class="text-left">
-							<td class="border-r dark:border-gray-500 p-1 border-gray-300"
-								><a
-									href="/account/controllers/{controller.id}"
-									class="underline text-lg">{controller.name}</a
-								></td
-							>
-							<td class="border-r dark:border-gray-500 p-1 border-gray-300"
-								>{controller.player_name}</td
-							>
-							<td class="border-r dark:border-gray-500 p-1 border-gray-300"
-								>{controller.first_seen
-									? new Date(controller.first_seen).toLocaleString()
-									: $t('words.never')}</td
-							>
-							<td class="border-r dark:border-gray-500 p-1 border-gray-300"
-								>{controller.last_seen
-									? new Date(controller.last_seen).toLocaleString()
-									: $t('words.never')}</td
-							>
-							<td class="mx-auto p-1"
-								>{controller.os_version ?? $t('words.unknown')}</td
-							>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	{/if}
-</div>
+<section class="cq-wrap grid min-w-0 gap-4 p-3 sm:p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="cq-workspace-title">Controllers</h1>
+        <a class="cq-button cq-primary" href="/account/controllers/add">{$t('controllers.add_new_controller')}</a>
+    </div>
+    {#if data.failed}
+        <p class="cq-error" role="alert">Could not load your controllers.</p>
+        <button class="cq-button cq-secondary justify-self-start" disabled={retrying} onclick={retry}>{retrying ? 'Loading…' : 'Try again'}</button>
+    {:else if data.controllers.length === 0}
+        <p class="cq-card p-4">You haven’t added any controllers yet.</p>
+    {:else}
+        <ul class="grid min-w-0 gap-3 md:grid-cols-2">
+            {#each data.controllers as device (device.id)}
+                <li class="cq-card grid min-w-0 gap-3 p-4">
+                    <h2 class="text-lg font-semibold">{device.name}</h2>
+                    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+                        <dt>{$t('controllers.player_name')}</dt><dd>{device.player_name}</dd>
+                        <dt>{$t('controllers.first_seen')}</dt><dd>{device.first_seen ? new Date(device.first_seen).toLocaleString() : $t('words.never')}</dd>
+                        <dt>{$t('controllers.last_seen')}</dt><dd>{device.last_seen ? new Date(device.last_seen).toLocaleString() : $t('words.never')}</dd>
+                        <dt>{$t('words.version')}</dt><dd>{device.os_version ?? $t('words.unknown')}</dd>
+                    </dl>
+                    <a class="cq-button cq-secondary justify-self-start" aria-label="Manage {device.name}" href="/account/controllers/{device.id}">Manage controller</a>
+                </li>
+            {/each}
+        </ul>
+    {/if}
+</section>

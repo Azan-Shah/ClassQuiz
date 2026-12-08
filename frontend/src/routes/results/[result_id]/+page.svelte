@@ -5,96 +5,36 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { PageData } from './$types';
-	import PlayerOverview from './player_overview.svelte';
-	import QuestionOverview from './question_overview.svelte';
-	import GeneralOverview from './general_overview.svelte';
-	import { fade } from 'svelte/transition';
-	import { getLocalization } from '$lib/i18n';
+    import type { PageData } from './$types';
+    import PlayerOverview from './player_overview.svelte';
+    import QuestionOverview from './question_overview.svelte';
+    import GeneralOverview from './general_overview.svelte';
+    import { getLocalization } from '$lib/i18n';
 
-	const { t } = getLocalization();
-
-	interface Props {
-		data: PageData;
-	}
-
-	let { data }: Props = $props();
-
-	// eslint-disable-next-line no-unused-vars
-	enum SelectedTab {
-		// eslint-disable-next-line no-unused-vars
-		Overview,
-		// eslint-disable-next-line no-unused-vars
-		Players,
-		// eslint-disable-next-line no-unused-vars
-		Questions
-	}
-
-	let selected_tab: SelectedTab = $state(SelectedTab.Overview);
+    let { data }: { data: PageData } = $props();
+    const { t } = getLocalization();
+    const sections = ['overview', 'players', 'questions'] as const;
+    let section: (typeof sections)[number] = $state('overview');
+    const labels = $derived({
+        overview: $t('words.overview'),
+        players: $t('words.player_plural'),
+        questions: $t('words.question_plural')
+    });
 </script>
 
-<div class="cq-workspace">
-	<div class="cq-card flex flex-wrap gap-3 w-full p-3 mb-4">
-		<div
-			class="w-full py-2 flex transition-all hover:opacity-100"
-			class:text-lg={selected_tab === SelectedTab.Overview}
-			class:opacity-60={selected_tab !== SelectedTab.Overview}
-		>
-			<button
-				onclick={() => {
-					selected_tab = SelectedTab.Overview;
-				}}
-				class="m-auto w-full h-full"
-				>{$t('words.overview')}
-			</button>
-		</div>
-		<div
-			class="w-full py-2 flex border-x-2 border-gray-500 transition-all hover:opacity-100"
-			class:text-lg={selected_tab === SelectedTab.Players}
-			class:opacity-60={selected_tab !== SelectedTab.Players}
-		>
-			<button
-				onclick={() => {
-					selected_tab = SelectedTab.Players;
-				}}
-				class="m-auto w-full h-full"
-			>
-				{$t('words.player', { count: 2 })}
-			</button>
-		</div>
-		<div
-			class="w-full py-2 flex transition-all hover:opacity-100"
-			class:text-lg={selected_tab === SelectedTab.Questions}
-			class:opacity-60={selected_tab !== SelectedTab.Questions}
-		>
-			<button
-				onclick={() => {
-					selected_tab = SelectedTab.Questions;
-				}}
-				class="m-auto w-full h-full"
-				>{$t('words.question', { count: 2 })}
-			</button>
-		</div>
-	</div>
-	{#if selected_tab === SelectedTab.Overview}
-		<div in:fade|global={{ duration: 150 }}>
-			<GeneralOverview
-				scores={data.results.player_scores}
-				title={data.results.title}
-				timestamp={data.results.timestamp}
-			/>
-		</div>
-	{:else if selected_tab === SelectedTab.Questions}
-		<div in:fade|global={{ duration: 150 }}>
-			<QuestionOverview questions={data.results.questions} answers={data.results.answers} />
-		</div>
-	{:else if selected_tab === SelectedTab.Players}
-		<div in:fade|global={{ duration: 150 }}>
-			<PlayerOverview
-				custom_field={data.results.custom_field_data}
-				scores={data.results.player_scores}
-				answers={data.results.answers}
-			/>
-		</div>
-	{/if}
-</div>
+<main class="cq-workspace cq-wrap grid gap-4">
+    <a href="/results" class="cq-button cq-secondary justify-self-start">Back to results</a>
+    <h1 class="cq-workspace-title">{data.results.title}</h1>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Result sections">
+        {#each sections as item}
+            <button class="cq-button" class:cq-primary={section === item} class:cq-secondary={section !== item} aria-pressed={section === item} onclick={() => section = item}>{labels[item]}</button>
+        {/each}
+    </div>
+    {#if section === 'overview'}
+        <GeneralOverview scores={data.results.player_scores} timestamp={data.results.timestamp} />
+    {:else if section === 'questions'}
+        <QuestionOverview questions={data.results.questions} answers={data.results.answers} />
+    {:else}
+        <PlayerOverview custom_field={data.results.custom_field_data ?? {}} scores={data.results.player_scores} answers={data.results.answers} />
+    {/if}
+</main>

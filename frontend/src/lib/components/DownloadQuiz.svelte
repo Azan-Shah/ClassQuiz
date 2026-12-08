@@ -4,51 +4,19 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 SPDX-License-Identifier: MPL-2.0
 -->
 <script lang="ts">
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { onMount } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { getLocalization } from '$lib/i18n';
-
-	const { t } = getLocalization();
-	interface Props {
-		quiz_id?: string | null;
-	}
-
-	let { quiz_id = $bindable(null) }: Props = $props();
-
-	const handle_on_click = () => {
-		quiz_id = null;
-	};
-	onMount(() => {
-		window.addEventListener('keydown', (e: KeyboardEvent) => {
-			if (e.key === 'Escape') {
-				quiz_id = null;
-			}
-		});
-	});
+	import Modal from '$lib/components/Modal.svelte';
+	let { quiz_id = $bindable(null) }: { quiz_id?: string | null } = $props();
 </script>
 
-{#if quiz_id}
-	<div
-		class="w-screen h-screen fixed top-0 left-0 bg-black/50 z-20 flex justify-center"
-		onclick={handle_on_click}
-		transition:fade={{ duration: 100 }}
-	>
-		<div class="m-auto w-1/3 h-auto bg-white dark:bg-gray-700 p-4 rounded-sm">
-			<h1 class="text-3xl text-center mb-4">{$t('downloader.select_download_type')}</h1>
-			<div class="flex flex-row gap-4">
-				<div class="w-full flex justify-center">
-					<BrownButton href="/api/v1/eximport/{quiz_id}"
-						>{$t('downloader.own_format')}
-					</BrownButton>
-				</div>
-				<div class="w-full flex justify-center">
-					<BrownButton href="/api/v1/eximport/excel/{quiz_id}"
-						>{$t('downloader.excel_format')}
-					</BrownButton>
-				</div>
+<Modal title="Download quiz" bind:open={() => Boolean(quiz_id), (value) => { if (!value) quiz_id = null; }}>
+	{#if quiz_id}
+		<div class="grid gap-3">
+			<div><a class="cq-button cq-primary" href="/api/v1/eximport/{quiz_id}">ClassQuiz (.cqa)</a>
+				<p class="cq-muted mt-1 text-sm">Use this format to import into ClassQuiz.</p>
 			</div>
-			<p class="mt-2 text-sm text-center">{$t('downloader.help')}</p>
+			<div><a class="cq-button cq-secondary" href="/api/v1/eximport/excel/{quiz_id}">Excel (.xlsx)</a>
+				<p class="cq-muted mt-1 text-sm">Open the quiz as a spreadsheet.</p>
+			</div>
 		</div>
-	</div>
-{/if}
+	{/if}
+</Modal>

@@ -43,12 +43,20 @@ export interface Abcd {
 	answers: AbcdAnswer[];
 }
 
-export interface QuizTivityPage {
-	title?: string;
-	type: QuizTivityTypes;
-	data: Pdf | Memory | Markdown;
-	id?: string;
-}
+export type QuizTivityPage = { title?: string; id?: string } & (
+	| { type: QuizTivityTypes.MARKDOWN; data: Markdown }
+	| { type: QuizTivityTypes.MEMORY; data: Memory }
+	| { type: QuizTivityTypes.ABCD; data: Abcd }
+	| { type: QuizTivityTypes.PDF | QuizTivityTypes.SLIDE; data: Pdf }
+);
+
+export const page_labels = {
+	[QuizTivityTypes.MARKDOWN]: 'Text and instructions',
+	[QuizTivityTypes.MEMORY]: 'Matching pairs',
+	[QuizTivityTypes.ABCD]: 'Multiple choice',
+	[QuizTivityTypes.PDF]: 'PDF',
+	[QuizTivityTypes.SLIDE]: 'Slide'
+};
 
 export interface Data {
 	id?: string;

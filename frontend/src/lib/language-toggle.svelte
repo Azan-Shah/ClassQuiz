@@ -145,13 +145,13 @@ SPDX-License-Identifier: MPL-2.0
 	};
 </script>
 
-<div>
+<div class="min-w-0 max-w-full">
 	<select
 		bind:value={selected_language}
 		onchange={() => {
 			set_language(selected_language);
 		}}
-		class="p-2 rounded-lg bg-gray-800 focus:ring-2 ring-blue-600 text-white"
+		class="min-w-0 max-w-full p-2 rounded-lg bg-gray-800 focus:ring-2 ring-blue-600 text-white"
 		aria-label="Language-Selector"
 	>
 		{#each languages as lang}

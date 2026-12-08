@@ -25,9 +25,10 @@ SPDX-License-Identifier: MPL-2.0
 	interface Props {
 		// import Autoformat from "@ckeditor/ckeditor5-autoformat/src/autoformat"
 		text?: string;
+		label?: string;
 	}
 
-	let { text = $bindable('') }: Props = $props();
+	let { text = $bindable(''), label }: Props = $props();
 
 	let html_el: HTMLDivElement | undefined = $state();
 	let editor: BalloonEditor | undefined;
@@ -57,7 +58,7 @@ SPDX-License-Identifier: MPL-2.0
 		}
 		// BalloonEditor.builtinPlugins = [Strikethrough]
 		Editor.create({
-			root: { element: html_el },
+			root: { element: html_el, label },
 			licenseKey: 'GPL',
 			// plugins: [Strikethrough],
 			config: {
@@ -109,11 +110,13 @@ SPDX-License-Identifier: MPL-2.0
 	});
 </script>
 
-<div class="w-fit rounded-lg border-gray-500 border">
+<div class="max-w-full min-w-0 grid gap-1 cq-wrap">
+	{#if label}<span class="text-sm text-center font-semibold">{label}</span>{/if}
 	<div
 		bind:this={html_el}
 		contenteditable="true"
-		class="rounded-lg border-gray-500 border text-center w-fit h-fit resize-none dark:[--ck-editor-editable-background:var(--color-gray-500)] min-w-[5rem] dark:text-white"
+		aria-label={label}
+		class="rounded-lg border-gray-500 border text-center max-w-full px-2 h-fit resize-none dark:[--ck-editor-editable-background:var(--color-gray-500)] min-w-[5rem] dark:text-white"
 	></div>
 </div>
 

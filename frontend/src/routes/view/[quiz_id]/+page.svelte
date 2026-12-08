@@ -8,13 +8,10 @@ SPDX-License-Identifier: MPL-2.0
 	import DownloadQuiz from '$lib/components/DownloadQuiz.svelte';
 	import { getLocalization } from '$lib/i18n';
 	import CollapsSection from '$lib/collapsible.svelte';
-	import { createTippy } from 'svelte-tippy';
 	import ImportedOrNot from '$lib/view_quiz/imported_or_not.svelte';
 	import { QuizQuestionType, type PublicQuiz } from '$lib/quiz_types.js';
 	import StartGamePopup from '$lib/dashboard/start_game.svelte';
-	import { onMount } from 'svelte';
 	import Spinner from '$lib/Spinner.svelte';
-	import GrayButton from '$lib/components/buttons/gray.svelte';
 	import MediaComponent from '$lib/editor/MediaComponent.svelte';
 	import RatingComponent from '$lib/view_quiz/RatingComponent.svelte';
 	import { page } from '$app/state';
@@ -23,12 +20,6 @@ SPDX-License-Identifier: MPL-2.0
 
 	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
 
-	const tippy = createTippy({
-		arrow: true,
-		animation: 'perspective-subtle',
-		placement: 'right'
-	});
-
 	let start_game: null | string = $state(null);
 	let selected_language: string | undefined = $state();
 	let download_id: string | null = $state(null);
@@ -36,15 +27,6 @@ SPDX-License-Identifier: MPL-2.0
 	const mod_view = Boolean(urlparams.get('mod'));
 	const auto_expand = Boolean(urlparams.get('autoExpand'));
 	const auto_return = Boolean(urlparams.get('autoReturn'));
-	const close_start_game_if_esc_is_pressed = (key: KeyboardEvent) => {
-		if (key.code === 'Escape') {
-			start_game = null;
-		}
-	};
-	onMount(() => {
-		document.body.addEventListener('keydown', close_start_game_if_esc_is_pressed);
-	});
-
 	const { t } = getLocalization();
 	let { data } = $props();
 	let { quiz, logged_in }: { quiz: PublicQuiz; logged_in: boolean } = $state(data);
@@ -58,8 +40,8 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - View {quiz.title}</title>
 </svelte:head>
 
-<div>
-	<h1 class="text-4xl text-center">{@html quiz.title}</h1>
+<div class="cq-workspace cq-wrap">
+	<h1 class="cq-workspace-title text-center">{@html quiz.title}</h1>
 	<div class="text-center">
 		<p>{@html quiz.description}</p>
 	</div>
@@ -82,143 +64,38 @@ SPDX-License-Identifier: MPL-2.0
 		<ImportedOrNot imported={quiz.imported_from_kahoot} />
 	</div>
 	<div class="flex justify-center mb-2 flex-row gap-2">
-		<RatingComponent bind:quiz />
+		<RatingComponent bind:quiz {logged_in} />
 		{#if mod_view}
 			<ModComponent autoReturn={auto_return} quiz_id={quiz.id} />
 		{/if}
 	</div>
 	<div class="flex flex-col justify-center">
-		<div class="mx-auto flex flex-col gap-2 justify-center w-fit">
-			{#if quiz.imported_from_kahoot && quiz.kahoot_id}
-				<div class="w-full">
-					<GrayButton
-						href="https://create.kahoot.it/details/{quiz.kahoot_id}"
-						target="_blank"
-					>
-						{$t('view_quiz_page.view_on_kahoot')}
-					</GrayButton>
-				</div>
-			{/if}
-			{#if logged_in}
-				<div class="w-full">
-					<GrayButton
-						onclick={() => {
-							start_game = quiz.id;
-						}}
-						flex={true}
-					>
-						<!-- heroicons/legacy-outline/Play -->
-						<svg
-							class="w-5 h-5"
-							aria-hidden="true"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							viewBox="0 0 24 24"
-							xmlns="http://www.w3.org/2000/svg"
-						>
-							<path
-								d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							/>
-							<path
-								d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							/>
-						</svg>
-					</GrayButton>
-				</div>
-			{:else}
-				<div use:tippy={{ content: 'You need to be logged in to start a game' }}>
-					<div class="w-full">
-						<GrayButton disabled={true} flex={true}>
-							<!-- heroicons/legacy-outline/Play -->
-							<svg
-								class="w-5 h-5"
-								aria-hidden="true"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								viewBox="0 0 24 24"
-								xmlns="http://www.w3.org/2000/svg"
-							>
-								<path
-									d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								/>
-								<path
-									d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								/>
-							</svg>
-						</GrayButton>
-					</div>
-				</div>
-			{/if}
-			<div class="w-full">
-				<GrayButton href="/practice?quiz_id={quiz.id}">
-					{$t('words.practice')}
-				</GrayButton>
-			</div>
-			<div class="w-full">
-				{#if logged_in}
-					<GrayButton flex={true} onclick={() => (download_id = quiz.id)}>
-						<svg
-							class="w-5 h-5 inline-block"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-							xmlns="http://www.w3.org/2000/svg"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-							/>
-						</svg>
-						{$t('words.download')}
-					</GrayButton>
-				{:else}
-					<div use:tippy={{ content: 'You need to be logged in to download a game' }}>
-						<GrayButton disabled={true} flex={true}>
-							<svg
-								class="w-5 h-5 inline-block"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								xmlns="http://www.w3.org/2000/svg"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-								/>
-							</svg>
-							{$t('words.download')}
-						</GrayButton>
-					</div>
-				{/if}
-			</div>
-		</div>
+        <div class="flex flex-wrap justify-center gap-2 pb-3">
+            {#if logged_in}
+                <button class="cq-button cq-primary" onclick={() => start_game = quiz.id}>Host live</button>
+                <a class="cq-button cq-secondary" href="/practice?quiz_id={quiz.id}">Practice solo</a>
+                <button class="cq-button cq-secondary" onclick={() => download_id = quiz.id}>Download quiz</button>
+            {:else}
+                <a class="cq-button cq-primary" href="/practice?quiz_id={quiz.id}">Practice solo</a>
+                <a class="cq-button cq-secondary" href="/account/login?returnTo={encodeURIComponent(page.url.pathname)}">Sign in to host or download</a>
+            {/if}
+            {#if quiz.imported_from_kahoot && quiz.kahoot_id}
+                <a class="cq-button cq-secondary" href="https://create.kahoot.it/details/{quiz.kahoot_id}" target="_blank" rel="noopener">{$t('view_quiz_page.view_on_kahoot')}</a>
+            {/if}
+        </div>
 
 		{#if quiz.default_language}
-			<div class="mx-auto flex p-2">
+			<label class="mx-auto grid gap-1 p-2">Quiz language
 				<select
 					bind:value={selected_language}
 					class="h-full w-full p-2 bg-gray-50 dark:bg-gray-700 rounded-lg"
 				>
 					<option value={quiz.default_language}>{quiz.default_language}</option>
-					{#each available_languages as lng}
+					{#each available_languages ?? [] as lng}
 						<option value={lng}>{lng}</option>
 					{/each}
 				</select>
-			</div>
+			</label>
 		{/if}
 
 		<div class="flex justify-center">
@@ -254,7 +131,7 @@ SPDX-License-Identifier: MPL-2.0
 						</span>
 					{/if}
 					<p
-						class="m-1 flex flex-row gap-2 flex-nowrap whitespace-nowrap w-full justify-center"
+						class="m-1 flex flex-row gap-2 flex-wrap w-full justify-center"
 					>
 						<svg
 							class="w-8 h-8 inline-block"

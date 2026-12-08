@@ -19,7 +19,9 @@ from pydantic import ValidationError, BaseModel
 
 from classquiz.auth import get_current_user, get_current_user_optional
 from classquiz.config import redis, settings, storage, meilisearch
-from classquiz.db.models import Quiz, QuizMetaTranslation, User, PlayGame, GameInLobby, QuizQuestion, QuizQuestionType
+from classquiz.db import database
+from classquiz.db.models import Quiz, QuizTivity, QuizMetaTranslation, User, PlayGame, GameInLobby, QuizQuestion, QuizQuestionType
+from sqlalchemy import select
 from classquiz.helpers.box_controller import generate_code
 from classquiz.kahoot_importer.import_quiz import import_quiz
 import urllib.parse
@@ -188,6 +190,24 @@ async def get_quiz_list(user: User = Depends(get_current_user), page_size: int |
         )
     except ormar.exceptions.QueryDefinitionError:
         raise HTTPException(status_code=400, detail="Invalid page(size). page(size) have to be greater than 0.")
+
+
+@router.get("/workspace")
+async def list_workspace_items(user: User = Depends(get_current_user)):
+    quiz = Quiz.ormar_config.table.c
+    activity = QuizTivity.ormar_config.table.c
+    quiz_columns = (
+        quiz.id, quiz.title, quiz.description, quiz.cover_image, quiz.public,
+        quiz.updated_at, quiz.likes, quiz.dislikes, quiz.plays, quiz.views,
+    )
+    activity_columns = (activity.id, activity.title, activity.created_at.label("updated_at"))
+    async with database.get_query_executor() as executor:
+        quizzes = await executor.fetch_all(select(*quiz_columns).where(quiz.user_id == user.id))
+        activities = await executor.fetch_all(select(*activity_columns).where(activity.user == user.id))
+    return {
+        "quizzes": [{column.key: row[column.key] for column in quiz_columns} for row in quizzes],
+        "activities": [{column.key: row[column.key] for column in activity_columns} for row in activities],
+    }
 
 
 @router.post("/import/{quiz_id}")

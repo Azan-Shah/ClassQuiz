@@ -1,41 +1,19 @@
-<!--
-SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-
-SPDX-License-Identifier: MPL-2.0
--->
-
 <script lang="ts">
 	import type { Abcd } from '$lib/quiztivity/types';
-
-	interface Props {
-		data: Abcd | undefined;
-	}
-
-	let { data }: Props = $props();
-
-	let selected_answer: number | undefined = $state();
-
-	const select_answer = (i: number) => {
-		selected_answer = i;
-		console.log(data);
-	};
+	let { data }: { data: Abcd } = $props();
+	let selected = $state<number>();
 </script>
-
-<div>
-	<h1 class="text-center text-4xl">{data.question}</h1>
-
-	<div class="grid grid-cols-1 lg:grid-cols-2 m-4 gap-4">
-		{#each data.answers as answer, i}
-			<button
-				class="rounded-sm p-6 bg-gray-700 flex transition-all"
-				onclick={() => {
-					select_answer(i);
-				}}
-				class:opacity-50={selected_answer !== undefined && !answer.correct}
-				class:text-2xl={selected_answer === i}
-			>
-				<span class="m-auto text-white">{answer.answer}</span>
-			</button>
-		{/each}
-	</div>
+<div class="grid gap-3">
+	<p class="text-xl font-bold cq-wrap">{data.question}</p>
+	{#each data.answers as answer, index}
+		<button class="cq-answer" type="button" aria-pressed={selected === index} onclick={() => (selected = index)}>
+			<span class="cq-answer-key">{index + 1}</span>
+			<span>{answer.answer}</span>
+		</button>
+	{:else}<p class="cq-muted">No answer choices are available.</p>{/each}
+	{#if selected !== undefined && data.answers[selected]}
+		<p role="status" class={data.answers[selected].correct ? 'cq-success' : 'cq-error'}>
+			{data.answers[selected].correct ? 'Correct.' : 'Incorrect. You can try another answer.'}
+		</p>
+	{/if}
 </div>

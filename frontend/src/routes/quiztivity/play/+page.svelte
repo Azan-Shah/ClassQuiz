@@ -5,42 +5,75 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
+	import { tick } from 'svelte';
+	import { getLocalization } from '$lib/i18n';
+	import ActivityPage from '$lib/quiztivity/ActivityPage.svelte';
 	import type { PageData } from './$types';
-	import type { QuizTivityPage } from '$lib/quiztivity/types';
-	import { QuizTivityTypes } from '$lib/quiztivity/types';
 	import NavigationBar from './navigation_bar.svelte';
 
-	interface Props {
-		data: PageData;
-	}
-
-	let { data }: Props = $props();
-	let quiztivity = $state(data.quiztivity);
-	for (let i = 0; i < quiztivity.pages.length; i++) {
-		const id = (Math.random() + 1).toString(36).substring(7);
-		const type: QuizTivityTypes = quiztivity.pages[i].type as QuizTivityTypes;
-		quiztivity.pages[i] = { ...quiztivity.pages[i], id, type };
-	}
+	let { data }: { data: PageData } = $props();
+	const { t } = getLocalization();
 
 	let current_slide_index = $state(0);
-	let current_slide: QuizTivityPage = $derived(quiztivity.pages[current_slide_index]);
+	let current_slide = $derived(data.quiztivity.pages[current_slide_index]);
+	let finished = $state(false);
+	let content = $state<HTMLElement>();
+
+	$effect.pre(() => {
+		data.quiztivity;
+		current_slide_index = 0;
+		finished = false;
+	});
+
+	function navigate(index: number) {
+		if (index < 0 || index >= data.quiztivity.pages.length) return;
+		current_slide_index = index;
+		finished = false;
+		void tick().then(() => content?.focus());
+	}
+
+	function finish() {
+		finished = true;
+		void tick().then(() => content?.focus());
+	}
 </script>
 
-<div class="cq-workspace min-h-dvh flex flex-col">
-	<div class="w-full h-full">
-		{#if current_slide.type === QuizTivityTypes.MARKDOWN}
-			{#await import('$lib/quiztivity/components/markdown/play.svelte') then c}
-				<c.default data={current_slide.data} />
-			{/await}
-		{:else if current_slide.type === QuizTivityTypes.MEMORY}
-			{#await import('$lib/quiztivity/components/memory/play.svelte') then c}
-				<c.default data={current_slide.data} />
-			{/await}
-		{:else if current_slide.type === QuizTivityTypes.ABCD}
-			{#await import('$lib/quiztivity/components/abcd/play.svelte') then c}
-				<c.default data={current_slide.data} />
-			{/await}
+<svelte:head>
+	<title>{data.quiztivity.title} - ClassQuiz</title>
+</svelte:head>
+
+<main class="cq-workspace grid content-start gap-4">
+	<h1 class="cq-workspace-title wrap-anywhere">{data.quiztivity.title}</h1>
+	<section class="cq-slide grid gap-4 min-w-0 wrap-anywhere" tabindex="-1" bind:this={content}>
+		{#if finished}
+			<h2 class="cq-slide-title">Activity complete</h2>
+			<p class="cq-muted">You reached the end of the activity.</p>
+			<div class="flex flex-wrap gap-2">
+				<button class="cq-button cq-primary" type="button" onclick={() => navigate(0)}
+					>Start again</button
+				>
+				<a class="cq-button cq-secondary" href={data.share ? '/' : '/dashboard'}>
+					{data.share ? 'Home' : $t('words.dashboard')}
+				</a>
+			</div>
+		{:else if !current_slide}
+			<p class="cq-muted" role="status">This activity has no pages yet.</p>
+			<a
+				class="cq-button cq-secondary justify-self-start"
+				href={data.share ? '/' : '/dashboard'}
+			>
+				{data.share ? 'Home' : $t('words.dashboard')}
+			</a>
+		{:else}
+			{#key current_slide_index}<ActivityPage page={current_slide} />{/key}
 		{/if}
-	</div>
-	<NavigationBar bind:current_slide_index question_count={quiztivity.pages.length} />
-</div>
+	</section>
+	{#if !finished && current_slide}
+		<NavigationBar
+			index={current_slide_index}
+			count={data.quiztivity.pages.length}
+			onNavigate={navigate}
+			onFinish={finish}
+		/>
+	{/if}
+</main>

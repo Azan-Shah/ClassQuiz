@@ -6,241 +6,113 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import { Dashboard as SvelteDashboard } from '@uppy/svelte';
 	import Uppy from '@uppy/core';
-	import DropTarget from '@uppy/drop-target';
 	import XHRUpload from '@uppy/xhr-upload';
 	import ImageEditor from '@uppy/image-editor';
-	import Dashboard from '@uppy/dashboard';
 	import Compressor from '@uppy/compressor';
-	import { fade } from 'svelte/transition';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-
-	// CSS imports
 	import '@uppy/core/dist/style.css';
 	import '@uppy/dashboard/dist/style.css';
-	import '@uppy/drop-target/dist/style.css';
 	import '@uppy/image-editor/dist/style.css';
-	import type { EditorData } from '../quiz_types';
-	import { getLocalization } from '$lib/i18n';
+	import type { EditorData } from '$lib/quiz_types';
+	import Modal from '$lib/components/Modal.svelte';
 	import { onMount } from 'svelte';
-	import Library from '$lib/editor/uploader/Library.svelte';
-	import Pixabay from '$lib/editor/uploader/Pixabay.svelte';
+	import Library from './uploader/Library.svelte';
+	import Pixabay from './uploader/Pixabay.svelte';
 
-	const { t } = getLocalization();
-	let {
-		modalOpen = $bindable(),
-		data,
-		selected_question,
-		video_upload = false,
-		library_enabled = true
-	}: {
-		modalOpen: boolean;
-		data: EditorData;
-		selected_question?: number;
-		video_upload: boolean;
-		library_enabled?: boolean;
+	let { modalOpen = $bindable(false), data, selected_question, video_upload = false,
+		library_enabled = true, onuploaded }: {
+		modalOpen: boolean; data: EditorData; selected_question?: number; video_upload?: boolean;
+		library_enabled?: boolean; onuploaded?: () => void;
 	} = $props();
 
-	// eslint-disable-next-line no-undef
-	let video_popup: undefined | WindowProxy = $state(undefined);
+	let uppy = $state<Uppy>();
+	let source = $state<'image' | 'video' | 'library' | 'pixabay'>();
+	let pending = $state(false);
+	let feedback = $state('');
+	let video_key = $state('');
 
-	let selected_type: AvailableUploadTypes | null = $state(null);
-
-	// eslint-disable-next-line no-unused-vars
-	enum AvailableUploadTypes {
-		// eslint-disable-next-line no-unused-vars
-		Image,
-		// eslint-disable-next-line no-unused-vars
-		Video,
-		// eslint-disable-next-line no-unused-vars
-		Library,
-		// eslint-disable-next-line no-unused-vars
-		Pixabay
+	function assign_media(id: string) {
+		if (selected_question === undefined) data.cover_image = id;
+		else if (selected_question === -1) data.background_image = id;
+		else if (data.questions[selected_question]) data.questions[selected_question].image = id;
+		modalOpen = false;
+		onuploaded?.();
 	}
 
-	const uppy = new Uppy()
-		.use(DropTarget, {
-			target: document.body
-		})
-		.use(Dashboard)
-		.use(ImageEditor, {
-			target: Dashboard,
-			quality: 0.8
-		})
-		.use(Compressor, {
-			quality: 0.6
-		})
-		.use(XHRUpload, {
-			endpoint: `/api/v1/storage/`
-		});
-	const properties = {
-		inline: true,
-		restrictions: {
-			maxFileSize: 10_490_000,
-			maxNumberOfFiles: 1,
-			allowedFileTypes: ['image/*']
-			// allowedFileTypes: ['.gif', '.jpg', '.jpeg', '.png', '.svg', '.webp']
-		}
-	};
-	let image_id: string;
-	uppy.on('upload-success', (file, response) => {
-		image_id = response.body.id;
-	});
-	uppy.on('complete', (_) => {
-		if (selected_question === undefined) {
-			data.cover_image = image_id;
-		} else if (selected_question === -1) {
-			data.background_image = image_id;
-		} else {
-			data.questions[selected_question].image = image_id;
-		}
-
-		modalOpen = false;
-		selected_type = null;
-	});
-
 	onMount(() => {
-		window.addEventListener('storage', (e) => {
-			if (e.key !== 'video_upload_id') {
-				return;
-			}
-			localStorage.removeItem('video_upload_id');
-			data.questions[selected_question].image = e.newValue;
-			selected_type = null;
+		const instance = new Uppy({
+			restrictions: { maxFileSize: 10_490_000, maxNumberOfFiles: 1, allowedFileTypes: ['image/*'] }
+		}).use(ImageEditor, { quality: 0.8 })
+			.use(Compressor, { quality: 0.6 })
+			.use(XHRUpload, { endpoint: '/api/v1/storage/' });
+		instance.on('upload', () => { pending = true; feedback = ''; });
+		instance.on('complete', (result) => {
+			pending = false;
+			const body = result.successful?.[0]?.response?.body as { id?: string } | undefined;
+			if (body?.id) {
+				assign_media(body.id);
+				instance.clear();
+			} else feedback = 'Could not upload the image. Retry in the upload panel.';
 		});
+		instance.on('upload-error', () => {
+			pending = false;
+			feedback = 'Could not upload the image. Retry in the upload panel.';
+		});
+		instance.on('cancel-all', () => (pending = false));
+		uppy = instance;
+
+		const receive_video = (event: StorageEvent) => {
+			if (!video_key || event.key !== video_key || !event.newValue) return;
+			localStorage.removeItem(video_key);
+			video_key = '';
+			if (modalOpen && source === 'video') assign_media(event.newValue);
+		};
+		window.addEventListener('storage', receive_video);
+		return () => {
+			instance.destroy();
+			window.removeEventListener('storage', receive_video);
+		};
 	});
 
-	const upload_video = async () => {
-		video_popup = window.open(
-			'/edit/videos',
-			'_blank',
-			'popup=true,toolbar=false,menubar=false,location=false,'
-		);
-		video_popup.addEventListener('beforeunload', () => {
-			video_popup = undefined;
-		});
-	};
+	function open_video() {
+		const id = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
+		const link = '/edit/videos?transfer=' + encodeURIComponent(id);
+		video_key = 'video_upload_id:' + id;
+		const popup = window.open(link, '_blank', 'popup,width=700,height=600');
+		feedback = popup ? 'Finish the upload in the new window.' : 'The browser blocked the video window. Use Open upload tab.';
+	}
 
-	const handle_on_click = (e: Event) => {
-		if (e.target === e.currentTarget) {
-			modalOpen = false;
-			selected_type = null;
-		}
-	};
-	onMount(() => {
-		window.addEventListener('keydown', (e: KeyboardEvent) => {
-			if (e.key === 'Escape') {
-				modalOpen = false;
-				selected_type = null;
-			}
-		});
-	});
+	function choose(next?: typeof source) {
+		source = next;
+		feedback = '';
+		video_key = '';
+	}
 </script>
 
-{#if modalOpen}
-	<div
-		class="w-screen h-screen fixed top-0 left-0 bg-black/50 z-20 flex justify-center"
-		onclick={handle_on_click}
-		tabindex="0"
-		role="button"
-		aria-label="Close modal"
-		onkeydown={(e) => (e.key === 'Enter' || e.key === ' ' ? handle_on_click(e) : null)}
-		transition:fade={{ duration: 100 }}
-	>
-		{#if selected_type === null}
-			<div class="m-auto w-[min(32rem,calc(100%-2rem))] h-auto cq-card p-4">
-				<h1 class="text-3xl text-center mb-4">{$t('uploader.select_upload_type')}</h1>
-				<div class="flex flex-row gap-4">
-					<div class="w-full">
-						<BrownButton
-							onclick={() => {
-								selected_type = AvailableUploadTypes.Image;
-							}}
-							>{$t('words.image')}
-						</BrownButton>
-					</div>
-					<div class="w-full">
-						<BrownButton
-							disabled={!video_upload}
-							onclick={() => {
-								selected_type = AvailableUploadTypes.Video;
-							}}
-							>{$t('words.video')}
-						</BrownButton>
-					</div>
-					{#if library_enabled}
-						<div class="w-full">
-							<BrownButton
-								onclick={() => {
-									selected_type = AvailableUploadTypes.Library;
-								}}
-								>{$t('words.library')}
-							</BrownButton>
-						</div>
-					{/if}
-					<div class="w-full">
-						<BrownButton
-							onclick={() => {
-								selected_type = AvailableUploadTypes.Pixabay;
-							}}
-							>Pixabay
-						</BrownButton>
-					</div>
-				</div>
+<button class="cq-button cq-secondary" type="button" onclick={() => { choose(); modalOpen = true; }}>Add media</button>
+<Modal bind:open={modalOpen} title="Add media" busy={pending} wide={source !== 'video'}>
+	{#if !source}
+		<div class="flex flex-wrap gap-2">
+			<button class="cq-button cq-primary" type="button" onclick={() => choose('image')}>Upload image</button>
+			{#if video_upload}<button class="cq-button cq-secondary" type="button" onclick={() => choose('video')}>Upload video</button>{/if}
+			{#if library_enabled}<button class="cq-button cq-secondary" type="button" onclick={() => choose('library')}>Files library</button>{/if}
+			<button class="cq-button cq-secondary" type="button" onclick={() => choose('pixabay')}>Pixabay</button>
+		</div>
+	{:else}
+		<button class="cq-button cq-secondary mb-3" type="button" disabled={pending} onclick={() => choose()}>Back to media sources</button>
+		{#if source === 'image' && uppy}
+			{#if feedback}<p class="cq-error mb-2" role="alert">{feedback}</p>{/if}
+			<SvelteDashboard {uppy} width="100%" height={320} props={{ inline: true }} />
+		{:else if source === 'video'}
+			<div class="grid gap-3">
+				<p class="cq-muted">Choose an MP4 file in the upload window.</p>
+				<button class="cq-button cq-primary justify-self-start" type="button" onclick={open_video}>Open video uploader</button>
+				{#if feedback}<p role="status">{feedback}</p>{/if}
+				{#if video_key}<a class="underline" href="/edit/videos?transfer={video_key.slice('video_upload_id:'.length)}" target="_blank" rel="noopener">Open upload tab</a>{/if}
 			</div>
-		{:else if selected_type === AvailableUploadTypes.Image}
-			<div class="m-auto w-[min(52rem,calc(100%-2rem))] h-5/6" transition:fade={{ duration: 100 }}>
-				<div>
-					<SvelteDashboard {uppy} width="100%" {properties} />
-				</div>
-			</div>
-		{:else if selected_type === AvailableUploadTypes.Video}
-			<div
-				class="m-auto w-[min(32rem,calc(100%-2rem))] h-auto cq-card p-4"
-				transition:fade={{ duration: 100 }}
-			>
-				<h1 class="text-3xl text-center mb-4">{$t('uploader.upload_a_video')}</h1>
-				{#if video_popup}
-					<p class="text-center">
-						{$t('uploader.upload_video_popup_notice')}
-					</p>
-				{:else}
-					<BrownButton onclick={upload_video} type="button"
-						>{$t('uploader.upload_video')}</BrownButton
-					>
-				{/if}
-			</div>
-		{:else if selected_type === AvailableUploadTypes.Library}
-			<div>
-				<Library bind:data {selected_question} bind:modalOpen />
-			</div>
-		{:else if selected_type === AvailableUploadTypes.Pixabay}
-			<div>
-				<Pixabay bind:data {selected_question} bind:modalOpen />
-			</div>
+		{:else if source === 'library' && modalOpen}
+			<Library onselect={assign_media} />
+		{:else if source === 'pixabay' && modalOpen}
+			<Pixabay onselect={assign_media} />
 		{/if}
-	</div>
-{/if}
-<div class="flex w-full">
-	<button
-		class="cq-button cq-secondary"
-		type="button"
-		onclick={() => {
-			modalOpen = true;
-		}}
-		><span class="italic">{$t('uploader.add_image')}</span>
-		<svg
-			class="w-6 h-6 inline-block"
-			fill="none"
-			stroke="currentColor"
-			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
-		>
-			<path
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				stroke-width="2"
-				d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-			/>
-		</svg>
-	</button>
-</div>
+	{/if}
+</Modal>

@@ -59,7 +59,7 @@ SPDX-License-Identifier: MPL-2.0
 	</div>
 	<div class="ms-auto">
 		{#if game_state.selected_question + 1 === game_state.quiz_data.questions.length && ((game_state.timer_res === '0' && game_state.question_results !== null) || game_state.quiz_data?.questions?.[game_state.selected_question]?.type === QuizQuestionType.SLIDE)}
-			{#if JSON.stringify(game_state.final_results) === JSON.stringify([null])}
+			{#if game_state.final_results === null}
 				<button
 					onclick={() => socket_game_controls.get_final_results()}
 					class="cq-button cq-primary"

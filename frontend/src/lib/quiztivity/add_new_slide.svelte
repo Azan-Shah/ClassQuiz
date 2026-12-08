@@ -1,69 +1,23 @@
-<!--
-SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-
-SPDX-License-Identifier: MPL-2.0
--->
-
 <script lang="ts">
-	import { QuizTivityTypes } from './types';
-	import { getLocalization } from '$lib/i18n';
-	import { fade } from 'svelte/transition';
+	import Modal from '$lib/components/Modal.svelte';
+	import { QuizTivityTypes, page_labels, type QuizTivityPage } from './types';
 
-	const { t } = getLocalization();
-	interface Props {
-		type: QuizTivityTypes | undefined;
-	}
-
-	let { type = $bindable() }: Props = $props();
-
-	const PageTypes = [
-		/*		{
-			name: 'Pdf',
-			description: 'Upload a PDF!',
-			type: QuizTivityTypes.PDF,
-			svg: undefined
-		},*/
-		{
-			name: 'Memory',
-			description: 'Matching Pairs game',
-			type: QuizTivityTypes.MEMORY,
-			svg: undefined
-		},
-		{
-			name: 'Markdown',
-			description: 'Add content in Markdown format!',
-			type: QuizTivityTypes.MARKDOWN,
-			svg: undefined
-		},
-		{
-			name: 'Multiple Choice',
-			description: 'Multiple Choice Quiz',
-			type: QuizTivityTypes.ABCD,
-			svg: undefined
-		}
+	let { open = $bindable(), onadd }: { open: boolean; onadd: (page: QuizTivityPage) => void } = $props();
+	const choices: { page: QuizTivityPage; description: string }[] = [
+		{ page: { type: QuizTivityTypes.MARKDOWN, data: { markdown: '' } }, description: 'Show instructions or introduce a topic.' },
+		{ page: { type: QuizTivityTypes.MEMORY, data: { cards: [] } }, description: 'Ask players to match related cards.' },
+		{ page: { type: QuizTivityTypes.ABCD, data: { question: '', answers: [{ answer: '', correct: false }, { answer: '', correct: false }] } }, description: 'Ask a question with answer choices.' }
 	];
 </script>
-
-<div
-	class="fixed top-0 left-0 z-50 bg-black/50 flex w-screen h-screen"
-	transition:fade|global={{ duration: 100 }}
->
-	<div class="m-auto w-5/6 h-5/6">
-		<div class="rounded-sm bg-white p-6 dark:bg-gray-600">
-			<h1 class="text-center text-3xl mb-6">{$t('quiztivity.editor.select_page_type')}</h1>
-			<div class="grid grid-cols-4 gap-4 overflow-y-scroll">
-				{#each PageTypes as pt}
-					<div class="rounded-sm p-6 border-[#B07156] border">
-						<button
-							class="text-xl text-black dark:text-white"
-							onclick={() => {
-								type = pt.type;
-							}}>{pt.name}</button
-						>
-						<p class="text-sm">{pt.description}</p>
-					</div>
-				{/each}
-			</div>
-		</div>
+<Modal title="Add a page" bind:open>
+	<div class="grid gap-2">
+		{#each choices as choice}
+			<button class="cq-button cq-secondary grid justify-start text-start p-3" type="button"
+				onclick={() => { onadd(structuredClone(choice.page)); open = false; }}>
+				<strong>{page_labels[choice.page.type]}</strong>
+				<span class="cq-muted text-sm">{choice.description}</span>
+			</button>
+		{/each}
+		<button class="cq-button cq-secondary justify-self-start" type="button" onclick={() => (open = false)}>Cancel</button>
 	</div>
-</div>
+</Modal>

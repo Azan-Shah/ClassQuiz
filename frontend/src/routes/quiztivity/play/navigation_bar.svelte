@@ -5,37 +5,41 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import BrownButton from '$lib/components/buttons/brown.svelte';
 	import { getLocalization } from '$lib/i18n';
 
-	interface Props {
-		current_slide_index: number;
-		question_count: number;
-	}
-
-	let { current_slide_index = $bindable(), question_count }: Props = $props();
+	let {
+		index,
+		count,
+		onNavigate,
+		onFinish
+	}: {
+		index: number;
+		count: number;
+		onNavigate: (index: number) => void;
+		onFinish: () => void;
+	} = $props();
 
 	const { t } = getLocalization();
 </script>
 
-<div class="mt-auto h-[7vh] bg-black/50 shadow-2xl flex justify-between">
-	<div class="my-auto justify-start ml-4">
-		<BrownButton
-			disabled={current_slide_index < 1}
-			onclick={() => {
-				current_slide_index -= 1;
-			}}>{$t('words.back')}</BrownButton
+<nav
+	class="cq-card flex flex-wrap items-center justify-between gap-3 p-3 mt-4"
+	aria-label="Activity pages"
+>
+	<button
+		class="cq-button cq-secondary"
+		type="button"
+		disabled={index === 0}
+		onclick={() => onNavigate(index - 1)}>{$t('words.back')}</button
+	>
+	<span class="cq-muted cq-numeric">Page {index + 1} of {count}</span>
+	{#if index === count - 1}
+		<button class="cq-button cq-primary" type="button" onclick={onFinish}
+			>{$t('words.finish')}</button
 		>
-	</div>
-	<div class="my-auto">
-		{current_slide_index + 1}/{question_count}
-	</div>
-	<div class="my-auto justify-end mr-4">
-		<BrownButton
-			disabled={current_slide_index === 1}
-			onclick={() => {
-				current_slide_index += 1;
-			}}>{$t('words.next')}</BrownButton
+	{:else}
+		<button class="cq-button cq-primary" type="button" onclick={() => onNavigate(index + 1)}
+			>{$t('words.next')}</button
 		>
-	</div>
-</div>
+	{/if}
+</nav>

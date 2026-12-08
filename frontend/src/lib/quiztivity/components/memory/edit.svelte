@@ -1,134 +1,42 @@
-<!--
-SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
-
-SPDX-License-Identifier: MPL-2.0
--->
-
 <script lang="ts">
 	import type { Memory } from '$lib/quiztivity/types';
-	import { getLocalization } from '$lib/i18n';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { flip } from 'svelte/animate';
+	let { data = $bindable() }: { data?: Memory } = $props();
+	data ??= { cards: [] };
+	let first = $state('');
+	let second = $state('');
 
-	const { t } = getLocalization();
-
-	interface Props {
-		data: Memory | undefined;
+	function add() {
+		if (!first.trim() || !second.trim() || !data) return;
+		const id = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
+		data.cards.push([{ id, text: first.trim() }, { id, text: second.trim() }]);
+		first = '';
+		second = '';
 	}
 
-	let { data = $bindable() }: Props = $props();
-	let new_pair_data = $state({
-		text_1: '',
-		text_2: ''
-	});
-
-	if (!data) {
-		data = {
-			cards: []
-		};
+	function move(index: number, direction: number) {
+		if (!data) return;
+		const next = index + direction;
+		if (next < 0 || next >= data.cards.length) return;
+		[data.cards[index], data.cards[next]] = [data.cards[next], data.cards[index]];
 	}
-	const arraymove = (arr: any[], fromI: number, toI: number) => {
-		const el = arr[fromI];
-		arr.splice(fromI, 1);
-		arr.splice(toI, 0, el);
-	};
-	const move_card_left = (selected_slide: number) => {
-		arraymove(data.cards, selected_slide, selected_slide - 1);
-		data.cards = data.cards;
-	};
-
-	const move_card_right = (selected_slide: number) => {
-		arraymove(data.cards, selected_slide, selected_slide + 1);
-		data.cards = data.cards;
-	};
-
-	const add_card = () => {
-		if (!new_pair_data.text_1 || !new_pair_data.text_2) {
-			return;
-		}
-		const id = (Math.random() + 1).toString(36).substring(7);
-		data.cards = [
-			...data.cards,
-			[
-				{ id, text: new_pair_data.text_1 },
-				{ id, text: new_pair_data.text_2 }
-			]
-		];
-		new_pair_data = {
-			text_1: '',
-			text_2: ''
-		};
-	};
-
-	// $: console.log(new_pair_data.text_1.replaceAll("\n", "7"))
 </script>
-
-<div class="flex justify-center">
-	<div class="grid grid-cols-4 w-11/12 gap-4">
-		<div class="border-[#B07156] border-2 rounded-sm">
-			<h2 class="text-center">{$t('quiztivity.memory.editor.add_card')}</h2>
-			<div class="grid grid-cols-2 py-2">
-				<div class="px-2 flex flex-col gap-2">
-					<textarea
-						type="text"
-						class="h-auto resize-none bg-transparent outline-hidden rounded-sm outline-[#B07156] outline"
-						rows="3"
-						contenteditable="true"
-						bind:value={new_pair_data.text_1}
-					></textarea>
-					<div class="flex justify-center">
-						<span class="h-0.5 bg-black block w-11/12"></span>
-					</div>
-					<BrownButton>{$t('quiztivity.memory.editor.upload_image')}</BrownButton>
-				</div>
-				<div class="px-2 flex flex-col gap-2">
-					<textarea
-						type="text"
-						class="h-auto resize-none bg-transparent outline-hidden rounded-sm outline-[#B07156] outline"
-						rows="3"
-						contenteditable="true"
-						bind:value={new_pair_data.text_2}
-					></textarea>
-					<div class="flex justify-center">
-						<span class="h-0.5 bg-black block w-11/12"></span>
-					</div>
-					<BrownButton>{$t('quiztivity.memory.editor.upload_image')}</BrownButton>
-				</div>
-			</div>
-			<div class="flex justify-center p-2">
-				<BrownButton onclick={add_card}
-					>{$t('quiztivity.memory.editor.add_pair')}</BrownButton
-				>
-			</div>
-		</div>
-		{#each data.cards as card_pair, i (card_pair[0].id)}
-			<div
-				class="border-[#B07156] border-2 rounded-sm group flex flex-col"
-				animate:flip={{ duration: 200 }}
-			>
-				<div class="grid grid-cols-2 py-2 h-full">
-					{#each card_pair as card}
-						<div class="px-2 flex h-full">
-							<p class="m-auto">{card.text}</p>
-						</div>
-					{/each}
-				</div>
-				<div class="grid grid-cols-2 p-2 gap-2">
-					<BrownButton
-						onclick={() => {
-							move_card_left(i);
-						}}
-						disabled={i === 0}>{$t('quiztivity.editor.move_left')}</BrownButton
-					>
-					<BrownButton
-						onclick={() => {
-							move_card_right(i);
-						}}
-						disabled={i + 1 === data.cards.length}
-						>{$t('quiztivity.editor.move_right')}</BrownButton
-					>
-				</div>
-			</div>
-		{/each}
+<div class="grid gap-3">
+	<div class="grid gap-3 sm:grid-cols-2">
+		<label class="grid gap-1">First card <textarea class="cq-input w-full" rows="2" bind:value={first}></textarea></label>
+		<label class="grid gap-1">Matching card <textarea class="cq-input w-full" rows="2" bind:value={second}></textarea></label>
 	</div>
+	<button class="cq-button cq-primary justify-self-start" type="button" disabled={!first.trim() || !second.trim()} onclick={add}>Add pair</button>
+	{#each data.cards as pair, index}
+		<article class="cq-card cq-wrap p-3 grid gap-2">
+			<h3 class="font-semibold">Pair {index + 1}</h3>
+			{#each pair as card, position}
+				<label class="grid gap-1">Card {position + 1}<input class="cq-input w-full" bind:value={card.text} /></label>
+			{/each}
+			<div class="flex flex-wrap gap-2">
+				<button type="button" class="cq-button cq-secondary" disabled={index === 0} onclick={() => move(index, -1)}>Move earlier</button>
+				<button type="button" class="cq-button cq-secondary" disabled={index + 1 === data.cards.length} onclick={() => move(index, 1)}>Move later</button>
+				<button type="button" class="cq-button cq-secondary" onclick={() => data?.cards.splice(index, 1)}>Remove pair</button>
+			</div>
+		</article>
+	{/each}
 </div>

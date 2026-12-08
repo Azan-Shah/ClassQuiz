@@ -5,28 +5,17 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	let color_map = {
-		r: 'red',
-		g: 'green',
-		y: 'yellow',
-		b: 'blue'
-	};
-	interface Props {
-		code: string;
-	}
-
-	let { code }: Props = $props();
+    let { code }: { code: string } = $props();
+    const colors: Record<string, string> = { r: 'red', g: 'green', y: 'yellow', b: 'blue' };
 </script>
 
-<div class="flex flex-row gap-2 mx-auto">
-	{#each code as c}
-		<div class="flex flex-col">
-			<p class="text-center">{c}</p>
-			<span
-				style="background-color: {color_map[
-					c.toLowerCase()
-				]}; width: 2rem; height: {c.toLowerCase() == c ? '2' : '4'}rem"
-			></span>
-		</div>
-	{/each}
-</div>
+<ol class="flex flex-wrap items-start gap-3" aria-label="Controller pairing sequence">
+    {#each code as letter}
+        {@const color = colors[letter.toLowerCase()]}
+        {@const hold = letter !== letter.toLowerCase()}
+        <li class="min-w-10 text-center">
+            <span class="block border rounded py-1 font-mono font-bold" style:border-bottom-color={color} style:border-bottom-width="4px">{letter}</span>
+            <span class="text-sm">{hold ? 'Hold' : 'Press'}</span>
+        </li>
+    {/each}
+</ol>

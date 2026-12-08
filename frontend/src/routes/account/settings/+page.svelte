@@ -3,314 +3,209 @@ SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
 
 SPDX-License-Identifier: MPL-2.0
 -->
-
 <script lang="ts">
-	import { getLocalization } from '$lib/i18n';
-	import { DateTime } from 'luxon';
-	import { UAParser } from 'ua-parser-js';
-	import Spinner from '$lib/Spinner.svelte';
 	import { onMount } from 'svelte';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
+	import { UAParser } from 'ua-parser-js';
+	import Modal from '$lib/components/Modal.svelte';
+	import { account_data, account_request, AccountRequestError } from '$lib/account/request';
 
-	const { t } = getLocalization();
+	interface User { id: string; username: string; email: string }
+	interface LoginSession { id: string; created_at: string; last_seen: string; user_agent: string }
+	interface ApiKey { key: string }
 
-	interface UserAccount {
-		id: string;
-		email: string;
-		username: string;
-		verified: boolean;
-		created_at: string;
+	let user = $state<User>();
+	let keys = $state<ApiKey[]>([]);
+	let sessions = $state<LoginSession[]>([]);
+	let current_session = $state<string>();
+	let loading = $state(true);
+	let failures = $state({ profile: false, keys: false, sessions: false });
+	let old_password = $state('');
+	let new_password = $state('');
+	let repeat = $state('');
+	let password_pending = $state(false);
+	let password_error = $state('');
+	let changed = $state(false);
+	let adding_key = $state(false);
+	let key_feedback = $state('');
+	let key_failure = $state('');
+	let session_feedback = $state('');
+	let action = $state<{ type: 'key' | 'session'; id: string }>();
+	let action_open = $state(false);
+	let action_pending = $state(false);
+	let action_error = $state('');
+
+	async function load() {
+		loading = true;
+		const [profile, key_list, session_list, current] = await Promise.allSettled([
+			account_data<User>('me'),
+			account_data<ApiKey[]>('api_keys'),
+			account_data<LoginSession[]>('sessions/list'),
+			account_data<{ id: string }>('session')
+		]);
+		failures = { profile: profile.status === 'rejected', keys: key_list.status === 'rejected',
+			sessions: session_list.status === 'rejected' };
+		if (profile.status === 'fulfilled') user = profile.value;
+		if (key_list.status === 'fulfilled') keys = key_list.value;
+		if (session_list.status === 'fulfilled') sessions = session_list.value;
+		if (current.status === 'fulfilled') current_session = current.value.id;
+		loading = false;
+	}
+	onMount(() => { void load(); });
+
+	async function change_password(event: SubmitEvent) {
+		event.preventDefault();
+		if (password_pending || changed) return;
+		password_error = '';
+		if (new_password !== repeat) { password_error = 'The new passwords do not match.'; return; }
+		password_pending = true;
+		try {
+			await account_request('password/update', 'PUT', { old_password, new_password });
+			old_password = ''; new_password = ''; repeat = '';
+			changed = true;
+		} catch (error) {
+			password_error = error instanceof AccountRequestError && error.status === 400
+				? 'The current password was not accepted. Try again.' : 'Could not change the password. Try again.';
+		} finally { password_pending = false; }
 	}
 
-	interface ChangePasswordData {
-		oldPassword: string;
-		newPassword: string;
-		newPasswordConfirm: string;
+	async function add_key() {
+		if (adding_key) return;
+		adding_key = true;
+		key_feedback = '';
+		key_failure = '';
+		try {
+			const entry = await account_data<ApiKey>('api_keys', 'POST');
+			keys = [...keys, entry];
+			key_feedback = 'API key added.';
+		} catch { key_failure = 'Could not add an API key. Try again.'; }
+		finally { adding_key = false; }
 	}
 
-	let changePasswordData: ChangePasswordData = $state({
-		oldPassword: '',
-		newPassword: '',
-		newPasswordConfirm: ''
-	});
+	async function copy_key(key: string) {
+		key_feedback = '';
+		key_failure = '';
+		try { await navigator.clipboard.writeText(key); key_feedback = 'API key copied.'; }
+		catch { key_failure = 'Could not copy the key. Select its text to copy it manually.'; }
+	}
 
-	let locationData;
-	let this_session = $state();
+	function confirm_action(type: 'key' | 'session', id: string) {
+		action = { type, id };
+		action_error = '';
+		action_open = true;
+	}
 
-	let passwordChangeDataValid = $derived(
-		changePasswordData.newPassword === changePasswordData.newPasswordConfirm &&
-			changePasswordData.newPassword.length >= 8 &&
-			changePasswordData.oldPassword !== changePasswordData.newPassword &&
-			changePasswordData.oldPassword !== ''
-	);
-
-	const changePassword = async (e: Event) => {
-		e.preventDefault();
-		if (!passwordChangeDataValid) {
-			return;
-		}
-		const res = await fetch('/api/v1/users/password/update', {
-			method: 'PUT',
-			headers: {
-				'Content-Type': 'application/json'
-			},
-			body: JSON.stringify({
-				old_password: changePasswordData.oldPassword,
-				new_password: changePasswordData.newPassword
-			})
-		});
-		if (res.status === 200) {
-			alert('Password changed');
-			window.location.assign('/account/login');
-		} else {
-			alert('Password change failed');
-		}
-	};
-
-	const getUser = async (): Promise<UserAccount> => {
-		const response = await fetch('/api/v1/users/me', {
-			method: 'GET',
-			headers: {
-				'Content-Type': 'application/json'
+	async function remove() {
+		if (!action || action_pending) return;
+		const { type, id } = action;
+		action_pending = true;
+		action_error = '';
+		try {
+			const path = type === 'key' ? 'api_keys?' + new URLSearchParams({ api_key: id }) : 'sessions/' + encodeURIComponent(id);
+			await account_request(path, 'DELETE');
+			if (type === 'key') {
+				keys = keys.filter((entry) => entry.key !== id);
+				key_feedback = 'API key revoked.';
+			} else {
+				sessions = sessions.filter((session) => session.id !== id);
+				session_feedback = 'Device signed out.';
+				if (id === current_session) window.location.assign('/api/v1/users/logout');
 			}
-		});
-		if (response.status === 200) {
-			return await response.json();
-		} else {
-			window.location.assign('/account/login');
-		}
-	};
+			action_open = false;
+		} catch { action_error = 'Could not complete this action. Try again.'; }
+		finally { action_pending = false; }
+	}
 
-	onMount(() => {
-		api_keys = get_api_keys();
-	});
-
-	const get_api_keys = async (): Promise<Array<string>> => {
-		const res = await fetch('/api/v1/users/api_keys');
-		const api_keys_temp = await res.json();
-		console.log(api_keys_temp);
-		return api_keys_temp;
-	};
-
-	let api_keys = $state();
-
-	const add_api_key = async () => {
-		await fetch('/api/v1/users/api_keys', { method: 'POST' });
-		api_keys = get_api_keys();
-	};
-	const formatDate = (date: string): string => {
-		const dt = DateTime.fromISO(date);
-		return dt.toLocaleString(DateTime.DATETIME_MED);
-	};
-
-	const delete_api_key = async (key: string) => {
-		if (confirm('Do you really want to delete this API-Key?')) {
-			await fetch(`/api/v1/users/api_keys?api_key=${key}`, { method: 'DELETE' });
-			api_keys = get_api_keys();
-		}
-	};
-
-	const getSessions = async () => {
-		const res = await fetch('/api/v1/users/sessions/list');
-		if (res.status === 200) {
-			const res2 = await fetch('/api/v1/users/session');
-			if (res2.status === 200) {
-				this_session = await res2.json();
-			}
-			return await res.json();
-		} else {
-			window.location.assign('/account/login?returnTo=/account/settings');
-		}
-		return await res.json();
-	};
-
-	const getFormattedUserAgent = (userAgent: string): string => {
-		const parser = new UAParser(userAgent);
-		const result = parser.getResult();
-		return `${result.browser.name} ${result.browser.version} (${result.os.name})`;
-	};
-
-	const deleteSession = async (session_id: string) => {
-		const res = await fetch(`/api/v1/users/sessions/${session_id}`, {
-			method: 'DELETE'
-		});
-		if (res.status === 200) {
-			window.location.reload();
-		}
-	};
+	function device(agent: string) {
+		const result = new UAParser(agent).getResult();
+		return [result.browser.name, result.os.name].filter(Boolean).join(' · ') || 'Unknown device';
+	}
 </script>
 
-<svelte:head>
-	<title>ClassQuiz - Settings</title>
-</svelte:head>
-
-{#await getUser()}
-	<Spinner />
-{:then user}
-	<div class="cq-workspace grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-		<div>
-			<img
-				class="rounded-md md:w-80"
-				src="/api/v1/users/avatar"
-				alt="Profile image of {user.username}"
-			/>
-			<div class="m-2 flex justify-center">
-				<BrownButton href="/account/settings/avatar"
-					>{$t('settings_page.change_avatar')}</BrownButton
-				>
+<svelte:head><title>ClassQuiz - Settings</title></svelte:head>
+<main class="cq-workspace grid gap-4">
+	<h1 class="cq-workspace-title">Account settings</h1>
+	{#if loading}<p role="status">Loading account settings…</p>{/if}
+	{#if failures.profile || failures.keys || failures.sessions}
+		<p class="cq-error" role="alert">Some account settings could not load.</p>
+		<button class="cq-button cq-secondary justify-self-start" type="button" disabled={loading} onclick={load}>Retry loading settings</button>
+	{/if}
+	{#if user}
+		<section class="cq-card p-4 grid gap-3">
+			<div class="flex flex-wrap gap-3 items-center">
+				<img class="size-16 rounded-lg" src="/api/v1/users/avatar" alt="" />
+				<div class="cq-wrap"><h2 class="text-xl font-bold">{user.username}</h2><p class="cq-muted">{user.email}</p></div>
 			</div>
-		</div>
-		<div class="cq-card p-4 grid gap-4">
-			<div class="grid gap-4 md:grid-cols-2">
-				<div>
-					<h1 class="text-4xl font-bold my-2">{user.username}</h1>
-					<p class="text-lg mb-6 md:max-w-lg">
-						{$t('words.email')}: {user.email}
-					</p>
-				</div>
-				<div class="p-4 flex justify-center">
-					<div class="m-auto">
-						<BrownButton href="/account/settings/security"
-							>{$t('settings_page.security_settings')}
-						</BrownButton>
-						<BrownButton href="/account/controllers">ClassQuizController</BrownButton>
-						<BrownButton href="/user/{user.id}">Public profile page</BrownButton>
-					</div>
-				</div>
+			<div class="flex flex-wrap gap-2">
+				<a class="cq-button cq-secondary" href="/account/settings/avatar">Change avatar</a>
+				<a class="cq-button cq-secondary" href="/account/settings/security">Security settings</a>
+				<a class="cq-button cq-secondary" href="/account/controllers">Controllers</a>
+				<a class="cq-button cq-secondary" href="/user/{user.id}">Public profile</a>
 			</div>
-			<div>
-				<form class="flex flex-col md:flex-row" onsubmit={changePassword}>
-					<label
-						>{$t('settings_page.old_password')}:<input
-							type="password"
-							class="m-2 text-black rounded-sm p-1 dark:bg-gray-700 dark:text-white"
-							bind:value={changePasswordData.oldPassword}
-						/></label
-					>
-					<label
-						>{$t('settings_page.new_password')}:<input
-							type="password"
-							class="m-2 text-black rounded-sm p-1 dark:bg-gray-700 dark:text-white"
-							bind:value={changePasswordData.newPassword}
-						/></label
-					>
-					<label
-						>{$t('settings_page.repeat_password')}:<input
-							type="password"
-							class="m-2 text-black rounded-sm p-1 dark:bg-gray-700 dark:text-white"
-							bind:value={changePasswordData.newPasswordConfirm}
-						/></label
-					>
-					<div class="my-auto">
-						<BrownButton disabled={!passwordChangeDataValid} type="submit">
-							{$t('settings_page.change_password_submit')}
-						</BrownButton>
-					</div>
+		</section>
+		<section class="cq-card p-4 grid gap-3">
+			<h2 class="text-xl font-bold">Password</h2>
+			{#if changed}
+				<p class="cq-success" role="status">Password changed. Sign in again to continue.</p>
+				<a class="cq-button cq-primary justify-self-start" href="/account/login">Sign in</a>
+			{:else}
+				<form class="grid gap-3 sm:grid-cols-2" onsubmit={change_password}>
+					<label class="grid gap-1 sm:col-span-2">Current password
+						<input class="cq-input w-full" type="password" autocomplete="current-password" required disabled={password_pending} bind:value={old_password} />
+					</label>
+					<label class="grid gap-1">New password
+						<input class="cq-input w-full" type="password" autocomplete="new-password" required minlength="8" disabled={password_pending} bind:value={new_password} />
+					</label>
+					<label class="grid gap-1">Confirm new password
+						<input class="cq-input w-full" type="password" autocomplete="new-password" required minlength="8" disabled={password_pending} bind:value={repeat} />
+					</label>
+					{#if password_error}<p class="cq-error sm:col-span-2" role="alert">{password_error}</p>{/if}
+					<button class="cq-button cq-primary justify-self-start" type="submit" disabled={password_pending}>{password_pending ? 'Updating…' : 'Change password'}</button>
 				</form>
-				<div>
-					<div class="w-fit">
-						<BrownButton onclick={add_api_key}
-							>{$t('settings_page.add_api_key')}</BrownButton
-						>
+			{/if}
+		</section>
+	{/if}
+	{#if user && !changed}
+		<section class="cq-card p-4 grid gap-3">
+			<h2 class="text-xl font-bold">API keys</h2>
+			{#if key_feedback}<p class="cq-success" role="status">{key_feedback}</p>{/if}
+			{#if key_failure}<p class="cq-error" role="alert">{key_failure}</p>{/if}
+			{#each keys as { key } (key)}
+				<div class="cq-card cq-wrap p-3 grid gap-2">
+					<code class="cq-wrap">{key}</code>
+					<div class="flex flex-wrap gap-2">
+						<button class="cq-button cq-secondary" type="button" onclick={() => copy_key(key)}>Copy key</button>
+						<button class="cq-button cq-secondary" type="button" onclick={() => confirm_action('key', key)}>Revoke key</button>
 					</div>
-					{#await api_keys}
-						<Spinner />
-					{:then keys}
-						{#each keys as key}
-							<div>
-								{key.key}
-								<div class="inline-block">
-									<BrownButton
-										onclick={() => {
-											delete_api_key(key.key);
-										}}
-										>{$t('words.delete')}
-									</BrownButton>
-								</div>
-							</div>
-						{/each}
-					{/await}
 				</div>
-			</div>
-		</div>
-	</div>
-{/await}
-{#await getSessions()}
-	<Spinner />
-{:then sessions}
-	<table class="min-w-full">
-		<thead class="bg-gray-50 dark:bg-gray-700">
-			<tr>
-				<th
-					scope="col"
-					class="py-3 px-6 text-xs font-medium tracking-wider text-left text-gray-700 uppercase dark:text-gray-400"
-				>
-					{$t('overview_page.created_at')}
-				</th>
-				<th
-					scope="col"
-					class="py-3 px-6 text-xs font-medium tracking-wider text-left text-gray-700 uppercase dark:text-gray-400"
-				>
-					{$t('settings_page.last_seen')}
-				</th>
-				<th
-					scope="col"
-					class="py-3 px-6 text-xs font-medium tracking-wider text-left text-gray-700 uppercase dark:text-gray-400"
-				>
-					{$t('words.browser')}
-				</th>
-				<th
-					scope="col"
-					class="py-3 px-6 text-xs font-medium tracking-wider text-left text-gray-700 uppercase dark:text-gray-400"
-				>
-					{$t('settings_page.delete_this_session')}
-				</th>
-				<th
-					scope="col"
-					class="py-3 px-6 text-xs font-medium tracking-wider text-left text-gray-700 uppercase dark:text-gray-400"
-				>
-					{$t('settings_page.this_session?')}
-				</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each sessions as session}
-				<tr class="bg-white border-b dark:bg-gray-800 dark:border-gray-700">
-					<td
-						class="py-4 px-6 text-sm text-gray-500 whitespace-nowrap dark:text-gray-400"
-					>
-						{formatDate(session.created_at)}
-					</td>
-					<td
-						class="py-4 px-6 text-sm text-gray-500 whitespace-nowrap dark:text-gray-400"
-					>
-						{formatDate(session.last_seen)}
-					</td>
-					<td
-						class="py-4 px-6 text-sm text-gray-500 whitespace-nowrap dark:text-gray-400"
-					>
-						{getFormattedUserAgent(session.user_agent)}
-					</td>
-					<td
-						class="py-4 px-6 text-sm text-gray-500 whitespace-nowrap dark:text-gray-400"
-					>
-						<button
-							onclick={() => {
-								deleteSession(session.id);
-							}}>{$t('words.delete')}</button
-						>
-					</td>
-					<td
-						class="py-4 px-6 text-sm text-gray-500 whitespace-nowrap dark:text-gray-400"
-					>
-						{#if session.id === this_session?.id}
-							✅
-						{:else}
-							❌
-						{/if}
-					</td>
-				</tr>
+			{:else}
+				{#if !loading && !failures.keys}<p class="cq-muted">You have no API keys.</p>{/if}
 			{/each}
-		</tbody>
-	</table>
-{/await}
+			<button class="cq-button cq-secondary justify-self-start" type="button" disabled={adding_key || loading} onclick={add_key}>{adding_key ? 'Adding…' : 'Add API key'}</button>
+		</section>
+		<section class="cq-card p-4 grid gap-3">
+			<h2 class="text-xl font-bold">Signed-in devices</h2>
+			{#if session_feedback}<p class="cq-success" role="status">{session_feedback}</p>{/if}
+			{#each sessions as session (session.id)}
+				<article class="cq-card cq-wrap p-3 flex flex-wrap justify-between gap-2">
+					<div><strong>{device(session.user_agent)}</strong>
+						{#if session.id === current_session}<p class="cq-muted">This device</p>{/if}
+						<p class="cq-muted">Last seen {new Date(session.last_seen).toLocaleString()}</p>
+						<p class="cq-muted">Signed in {new Date(session.created_at).toLocaleString()}</p>
+					</div>
+					<button class="cq-button cq-secondary self-start" type="button" onclick={() => confirm_action('session', session.id)}>Sign out device</button>
+				</article>
+			{:else}
+				{#if !loading && !failures.sessions}<p class="cq-muted">No devices listed.</p>{/if}
+			{/each}
+		</section>
+	{/if}
+</main>
+<Modal bind:open={action_open} title={action?.type === 'key' ? 'Revoke this API key?' : 'Sign out this device?'} busy={action_pending}>
+	{#if action_error}<p role="alert" class="cq-error mb-3">{action_error}</p>{/if}
+	<div class="flex flex-wrap gap-2">
+		<button class="cq-button cq-secondary" type="button" disabled={action_pending} onclick={() => (action_open = false)}>Cancel</button>
+		<button class="cq-button cq-primary" type="button" disabled={action_pending} onclick={remove}>
+			{action_pending ? 'Working…' : action?.type === 'key' ? 'Revoke key' : 'Sign out'}
+		</button>
+	</div>
+</Modal>
