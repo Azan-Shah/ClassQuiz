@@ -1,0 +1,88 @@
+# ClassQuiz PROD — quiz.example.com (mawoka-myblock/ClassQuiz deployment)
+# Deploy: copy this file as docker-compose.yml into the instance folder
+# (e.g. <deploy-dir>/quiz-prod/), create a matching .env (keys in DEPLOYMENT.md),
+# then: docker compose build frontend && docker compose up -d
+# Changes vs upstream docker-compose.yml:
+#  - proxy port bound to 127.0.0.1 only (reached via the host's reverse-proxy
+#    tunnel on local port 8093)
+#  - secrets injected from .env (${POSTGRES_PASSWORD}, ${SECRET_KEY}, ${ROOT_ADDRESS})
+#  - uploads served from a named volume instead of a ./uploads bind
+#  - upstream-published backend/proxy images pinned by digest (re-pin when upgrading)
+#  - frontend image built from the local clone of this repo
+services:
+  frontend:
+    restart: always
+    build:
+      context: /home/hse/src/classquiz/frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - redis
+      - api
+    environment:
+      REDIS_URL: redis://redis:6379/0?decode_responses=True
+      API_URL: http://api:8000
+  api:
+    image: ghcr.io/mawoka-myblock/classquiz-backend:master@sha256:3899749fe4fcf086be0263c99fa21089b1c07e3c0982aa0a7c581226cd7a6709
+    restart: &restart always
+    depends_on: &depends
+      - db
+      - redis
+    environment: &env_vars
+      DB_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/classquiz"
+      REDIS: "redis://redis:6379/0?decode_responses=True"
+      SECRET_KEY: "${SECRET_KEY:?set SECRET_KEY in .env}"
+      MAX_WORKERS: "1" # Very important and DON'T CHANGE
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30 # DON'T CHANGE
+      MEILISEARCH_URL: "http://meilisearch:7700"
+      ROOT_ADDRESS: "${ROOT_ADDRESS:?set ROOT_ADDRESS in .env}"
+      MAIL_PORT: "587"
+      MAIL_ADDRESS: "email@email@email.email"
+      MAIL_PASSWORD: "PASSWORT"
+      MAIL_USERNAME: "email@email@email.email"
+      MAIL_SERVER: "smtp.email.email"
+      SKIP_EMAIL_VERIFICATION: "True"
+      STORAGE_BACKEND: "local"
+      STORAGE_PATH: "/app/data"
+    volumes:
+      - uploads:/app/data
+  redis:
+    image: valkey/valkey:alpine
+    restart: always
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+  db:
+    image: postgres:14-alpine
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: "classquiz"
+    volumes:
+      - data:/var/lib/postgresql/data
+  proxy:
+    image: ghcr.io/mawoka-myblock/classquiz-caddy:master@sha256:944cd56628fc42ce1185c5691409b0c89e6900029fe9658219a42aa01bc20809
+    restart: always
+    ports:
+      - "127.0.0.1:8093:8080"
+  meilisearch:
+    image: getmeili/meilisearch:v0.28.0
+    restart: always
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meilisearch-data:/data.ms
+  worker:
+    image: ghcr.io/mawoka-myblock/classquiz-backend:master@sha256:3899749fe4fcf086be0263c99fa21089b1c07e3c0982aa0a7c581226cd7a6709
+    environment: *env_vars
+    depends_on: *depends
+    restart: *restart
+    command: arq classquiz.worker.WorkerSettings
+
+volumes:
+  data:
+  meilisearch-data:
+  uploads:
