@@ -27,6 +27,7 @@ SPDX-License-Identifier: MPL-2.0
 	};
 	onMount(() => {
 		document.body.addEventListener('keydown', close_start_game_if_esc_is_pressed);
+		return () => document.body.removeEventListener('keydown', close_start_game_if_esc_is_pressed);
 	});
 </script>
 
@@ -37,7 +38,7 @@ SPDX-License-Identifier: MPL-2.0
 		transition:fade={{ duration: 100 }}
 	>
 		<div
-			class="m-auto bg-white dark:bg-gray-600 rounded-sm shadow-2xl flex p-4 flex-col lg:w-2/3 w-11/12 h-5/6"
+			class="cq-card m-auto shadow-2xl flex p-4 flex-col lg:w-2/3 w-11/12 h-5/6"
 		>
 			<h1 class="text-center text-5xl">{$t('words.analytics')}</h1>
 			<section class="flex flex-col gap-2 mt-8">

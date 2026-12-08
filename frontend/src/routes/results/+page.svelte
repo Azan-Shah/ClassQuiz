@@ -18,7 +18,7 @@ SPDX-License-Identifier: MPL-2.0
 </script>
 
 <div class="cq-workspace">
-	<h1 class="mb-5">{$t('words.results')}</h1>
+	<h1 class="cq-workspace-title mb-5">{$t('words.results')}</h1>
 	<div class="flex justify-center w-full">
 		<div class="cq-card w-full overflow-auto p-4">
 			{#if data.results.length === 0}
@@ -26,32 +26,32 @@ SPDX-License-Identifier: MPL-2.0
 			{:else}
 				<table class="cq-numeric w-full min-w-[32rem]">
 					<thead>
-						<tr class="border-b-2 dark:border-gray-500 text-left border-gray-300">
-							<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
+						<tr class="border-b-2 border-(--cq-border) text-left">
+							<th class="border-r border-(--cq-border) p-1 mx-auto"
 								>{$t('results_page.quiz_title')}
 							</th>
-							<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
+							<th class="border-r border-(--cq-border) p-1 mx-auto"
 								>{$t('results_page.date_played')}
 							</th>
-							<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"
+							<th class="border-r border-(--cq-border) p-1 mx-auto"
 								>{$t('results_page.player_count')}
 							</th>
 							<th class="mx-auto p-1">{$t('words.note')}</th>
 						</tr>
 					</thead>
 					<tbody>
-						{#each data.results as result}
+						{#each data.results as result (result.id)}
 							<tr class="text-left">
-								<td class="border-r dark:border-gray-500 p-1 border-gray-300"
+								<td class="border-r border-(--cq-border) p-1"
 									><a href="/results/{result.id}" class="underline text-lg"
 										>{@html result.title}</a
 									></td
 								>
-								<td class="border-r dark:border-gray-500 p-1 border-gray-300"
+								<td class="border-r border-(--cq-border) p-1"
 									>{new Date(result.timestamp).toLocaleString()}</td
 								>
-								<td class="border-r dark:border-gray-500 p-1 border-gray-300"
-									>{Object.keys(result.player_scores).length}</td
+								<td class="border-r border-(--cq-border) p-1"
+									>{result.player_count}</td
 								>
 								<td class:p-1={result.note}>
 									{#if result.note}
@@ -65,4 +65,14 @@ SPDX-License-Identifier: MPL-2.0
 			{/if}
 		</div>
 	</div>
+	{#if data.firstPage || data.nextPage}
+		<nav aria-label="Result pages" class="mt-4 flex flex-wrap gap-2">
+			{#if data.firstPage}
+				<a class="cq-button cq-secondary" href={data.firstPage}>First page</a>
+			{/if}
+			{#if data.nextPage}
+				<a class="cq-button cq-secondary" href={data.nextPage}>Next page</a>
+			{/if}
+		</nav>
+	{/if}
 </div>

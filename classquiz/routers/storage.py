@@ -147,8 +147,8 @@ async def upload_file(file: UploadFile = File(), user: User = Depends(get_curren
         raise HTTPException(status_code=422, detail="Unsupported")
     if user.storage_used > settings.free_storage_limit:
         raise HTTPException(status_code=409, detail="Storage limit reached")
-    head = file.file.read(2048)
-    file.file.seek(0)
+    head = await file.read(2048)
+    await file.seek(0)
     if not is_image_or_video(head):
         raise HTTPException(status_code=422, detail="Unsupported")
     file_id = uuid4()

@@ -9,6 +9,7 @@ import uuid
 from fastapi import APIRouter, Response
 from jinja2 import Template
 from pydantic import BaseModel
+from sqlalchemy import text
 from classquiz.config import redis, settings
 from classquiz.db import database
 
@@ -52,10 +53,11 @@ class SitemapQuiz(BaseModel):
 async def get_sitemap():
     redis_cache_resp = await redis.get("sitemap")
     if redis_cache_resp is None:
-        res = await database.fetch_all(sql_statement_id_and_modified_only)
+        async with database.get_query_executor() as executor:
+            res = await executor.fetch_all(text(sql_statement_id_and_modified_only))
         entries = []
         for i in res:
-            entries.append(SitemapQuiz.from_orm(i))
+            entries.append(SitemapQuiz.model_validate(i))
         rendered_sitemap = await template.render_async({"pages": entries, "root_address": settings.root_address})
         await redis.set("sitemap", rendered_sitemap, ex=86400)
         return Response(content=rendered_sitemap, media_type="application/xml")

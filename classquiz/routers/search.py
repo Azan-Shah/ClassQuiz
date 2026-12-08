@@ -7,11 +7,11 @@ from typing import Any
 from uuid import UUID
 
 import pydantic
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from meilisearch.errors import MeilisearchApiError
+from starlette.concurrency import run_in_threadpool
 
 from classquiz.config import meilisearch, settings
-from classquiz.helpers import meilisearch_init
 
 settings = settings()
 
@@ -51,14 +51,17 @@ class SearchData(pydantic.BaseModel):
     sort: list[str] | None = None
 
 
+def _search_index(query: str, params: dict) -> dict[str, Any]:
+    return meilisearch.index(settings.meilisearch_index).search(query, params)
+
+
 async def _perform_search(query: str, params: dict) -> dict[str, Any]:
     try:
-        index = meilisearch.get_index(settings.meilisearch_index)
-        return index.search(query, params)
-    except MeilisearchApiError:
-        await meilisearch_init()
-        index = meilisearch.get_index(settings.meilisearch_index)
-        return index.search(query, params)
+        return await run_in_threadpool(_search_index, query, params)
+    except MeilisearchApiError as exc:
+        if exc.code == "index_not_found":
+            raise HTTPException(status_code=503, detail="Search index is unavailable") from exc
+        raise
 
 
 @router.post("/", response_model=SearchResponse)
@@ -76,7 +79,6 @@ async def search(data: SearchData):
             "attributesToHighlight": data.attributesToHighlight,
         },
     )
-    print(query)
     return SearchResponse(**query)
 
 

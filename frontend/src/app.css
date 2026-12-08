@@ -69,6 +69,7 @@ SPDX-License-Identifier: MPL-2.0
 	--cq-field-border: #64748b;
 	--cq-accent: #2563eb;
 	--cq-accent-hover: #1d4ed8;
+	--cq-on-accent: #fff;
 	--cq-link: #1d4ed8;
 	--cq-tint: #eff6ff;
 	--cq-success: #166534;
@@ -88,6 +89,7 @@ SPDX-License-Identifier: MPL-2.0
 	--cq-field-border: #8292ab;
 	--cq-accent: #548af5;
 	--cq-accent-hover: #78a6ff;
+	--cq-on-accent: #081327;
 	--cq-link: #a5c5ff;
 	--cq-tint: #192d50;
 	--cq-success: #86efac;
@@ -189,11 +191,8 @@ SPDX-License-Identifier: MPL-2.0
 	cursor: not-allowed;
 }
 .cq-primary {
-	color: #fff;
+	color: var(--cq-on-accent);
 	background: var(--cq-accent);
-}
-.dark .cq-primary {
-	color: #081327;
 }
 .cq-primary:hover:not(:disabled, [aria-disabled='true']) {
 	background: var(--cq-accent-hover);
@@ -307,7 +306,7 @@ SPDX-License-Identifier: MPL-2.0
 	margin-inline: auto;
 	padding-block: 2rem;
 }
-.cq-workspace h1 {
+.cq-workspace-title {
 	font-size: clamp(1.85rem, 4vw, 3rem);
 	font-weight: 750;
 	letter-spacing: -0.035em;

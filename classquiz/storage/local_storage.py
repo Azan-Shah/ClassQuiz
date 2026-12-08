@@ -9,6 +9,7 @@ from typing import BinaryIO, Generator
 
 import aiofiles
 import aiofiles.os
+from starlette.concurrency import run_in_threadpool
 
 _DEFAULT_CHUNK_SIZE = 32768  # bytes; arbitrary
 
@@ -36,8 +37,11 @@ class LocalStorage:
         size: int | None,
         mime_type: str | None = None,
     ) -> None:
-        with open(file=os.path.join(self.base_path, file_name), mode="wb") as f:
-            copyfileobj(file, f)
+        await run_in_threadpool(self._copy_upload, file_name, file)
+
+    def _copy_upload(self, file_name: str, source: BinaryIO) -> None:
+        with open(os.path.join(self.base_path, file_name), "wb") as target:
+            copyfileobj(source, target)
 
     async def delete(self, file_names: [str]) -> None:
         for i in file_names:
