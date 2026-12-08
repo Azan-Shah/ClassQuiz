@@ -90,7 +90,7 @@ SPDX-License-Identifier: MPL-2.0
 	);
 </script>
 
-<div class="w-full h-full pb-20 px-20">
+<div class="w-full min-w-0 p-3">
 	<div
 		class="rounded-lg bg-white w-full h-full border-gray-500 dark:bg-gray-700 flex flex-col overflow-hidden"
 	>
@@ -124,7 +124,7 @@ SPDX-License-Identifier: MPL-2.0
 				<textarea
 					placeholder="Description"
 					bind:value={data.description}
-					class="p-3 rounded-lg border-gray-500 border text-center w-1/3 h-20 resize-none dark:bg-gray-500 outline-hidden focus:shadow-2xl transition-all"
+					class="p-3 rounded-lg border-gray-500 border text-center w-full h-20 resize-none dark:bg-gray-500 outline-hidden focus:shadow-2xl transition-all"
 				></textarea>
 			</div>
 

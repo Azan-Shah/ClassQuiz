@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 <!--suppress ALL -->
 <script lang="ts">
-	import { socket } from '$lib/socket';
+	import { onSocket, socket } from '$lib/socket';
 	import JoinGame from '$lib/play/join.svelte';
 	import type {
 		Answer,
@@ -16,6 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 		ReturnQuestion,
 		SetQuestionNumber
 	} from '$lib/quiz_types';
+	import { QuizQuestionType } from '$lib/quiz_types';
 	import ShowTitle from '$lib/play/title.svelte';
 	import Question from '$lib/play/question.svelte';
 	import { navbarVisible } from '$lib/stores.svelte.ts';
@@ -25,6 +26,7 @@ SPDX-License-Identifier: MPL-2.0
 	import { getLocalization } from '$lib/i18n';
 	import Cookies from 'js-cookie';
 	import { onMount } from 'svelte';
+	import Appearance from '$lib/components/Appearance.svelte';
 
 	const { t } = getLocalization();
 
@@ -34,14 +36,14 @@ SPDX-License-Identifier: MPL-2.0
 	}
 
 	let { data }: Props = $props();
-	let { game_pin } = $state(data);
+	let game_pin = $state<string>(data.game_pin);
 
 	// Types
 	interface GameMeta {
 		started: boolean;
 	}
 
-	let game_mode = $state();
+	let game_mode = $state<string>();
 	let final_results: Array<null> | Array<Array<PlayerAnswer>> = $state([null]);
 	let available_languages: undefined | string[] = $state();
 	let selected_language: undefined | string = $state();
@@ -54,13 +56,14 @@ SPDX-License-Identifier: MPL-2.0
 	}
 
 	// Variables init
-	let question_index = $state('');
+	let question_index = $state<string | number>('');
 	let unique = $state({});
 	navbarVisible.visible = false;
 	let answer_results: Array<AnswerReturnData> | undefined = $state();
 	let gameData: undefined | PlayGamePlayer = $state();
 	let solution: QuestionType | undefined = $state();
 	let username = $state('');
+	let join_message = $state('');
 	let scores = $state({});
 	let gameMeta: GameMeta = $state({
 		started: false
@@ -94,7 +97,7 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	};
 
-	socket.on('time_sync', (data) => {
+	onSocket('time_sync', (data) => {
 		socket.emit('echo_time_sync', data);
 	});
 
@@ -121,8 +124,7 @@ SPDX-License-Identifier: MPL-2.0
 		scored_through = question_index;
 	};
 
-	socket.on('connect', () => {
-		console.log('Connected!');
+	const rejoin_game = () => {
 		const cookie_data = Cookies.get('joined_game');
 		if (!cookie_data) {
 			return;
@@ -142,10 +144,13 @@ SPDX-License-Identifier: MPL-2.0
 			game_pin: data.game_pin,
 			player_token: data.player_token
 		});
-	});
+	};
+	onSocket('connect', rejoin_game);
+	onMount(() => { if (socket.connected) rejoin_game(); });
 
 	// Socket-events
-	socket.on('joined_game', (data: PlayGamePlayer, player_token: string) => {
+	onSocket('joined_game', (data: PlayGamePlayer, player_token: string) => {
+		join_message = '';
 		gameData = data;
 		if (data.game_mode) {
 			game_mode = data.game_mode;
@@ -156,12 +161,13 @@ SPDX-License-Identifier: MPL-2.0
 			selected_language = data.default_language;
 		}
 		// eslint-disable-next-line no-undef
-		plausible('Joined Game', { props: { game_id: gameData?.game_id } });
+		window.plausible?.('Joined Game', { props: { game_id: gameData?.game_id } });
 		Cookies.set('joined_game', JSON.stringify({ username, game_pin, player_token }), {
 			expires: new Date(Date.now() + 2 * 60 * 60 * 1000)
 		});
 	});
-	socket.on('rejoined_game', (data: PlayGamePlayer, player_token: string) => {
+	onSocket('rejoined_game', (data: PlayGamePlayer, player_token: string) => {
+		join_message = '';
 		gameData = data;
 		if (data.game_mode) {
 			game_mode = data.game_mode;
@@ -183,16 +189,16 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	});
 
-	socket.on('rejoin_failed', () => {
+	onSocket('rejoin_failed', () => {
 		Cookies.remove('joined_game');
 		resetToJoinForm();
 	});
 
-	socket.on('game_already_started', () => {
-		window.alert('The game has already started. You can no longer join!');
+	onSocket('game_already_started', () => {
+		join_message = 'This game has already started.';
 	});
 
-	socket.on('game_not_found', () => {
+	onSocket('game_not_found', () => {
 		const cookie_data = Cookies.get('joined_game');
 		if (cookie_data) {
 			Cookies.remove('joined_game');
@@ -201,7 +207,7 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	});
 
-	socket.on('set_question_number', (data: SetQuestionNumber) => {
+	onSocket('set_question_number', (data: SetQuestionNumber) => {
 		solution = undefined;
 		restart();
 		question = data.question;
@@ -211,28 +217,28 @@ SPDX-License-Identifier: MPL-2.0
 		answer_results = undefined;
 	});
 
-	socket.on('start_game', () => {
+	onSocket('start_game', () => {
 		gameMeta.started = true;
 	});
 
-	socket.on('question_results', (data: AnswerReturnData[], question_index?: number) => {
+	onSocket('question_results', (data: AnswerReturnData[], question_index?: number) => {
 		restart();
 		accumulate_scores(data, question_index);
 		answer_results = data;
 	});
 
-	socket.on('score_sync', (data: AnswerReturnData[], question_index?: number) => {
+	onSocket('score_sync', (data: AnswerReturnData[], question_index?: number) => {
 		if (!Array.isArray(data)) {
 			return;
 		}
 		accumulate_scores(data, question_index);
 	});
 
-	socket.on('username_already_exists', () => {
-		window.alert('Username already exists!');
+	onSocket('username_already_exists', () => {
+		join_message = 'That name is taken. Enter a different name.';
 	});
 
-	socket.on('kick', () => {
+	onSocket('kick', () => {
 		window.alert('You got kicked');
 		preventReload = false;
 		game_pin = '';
@@ -241,7 +247,7 @@ SPDX-License-Identifier: MPL-2.0
 		Cookies.set('kicked', 'value', { expires: 1 });
 		window.location.reload();
 	});
-	socket.on('final_results', (data) => {
+	onSocket('final_results', (data) => {
 		final_results = data;
 		// rebuild data from server state
 		const rebuilt: Record<string, number> = {};
@@ -255,21 +261,21 @@ SPDX-License-Identifier: MPL-2.0
 		wakelock?.release();
 	});
 
-	socket.on('solutions', (data: QuestionType) => {
+	onSocket('solutions', (data: QuestionType) => {
 		solution = data;
 	});
 
-	socket.on('error', (e) => {
+	onSocket('error', (e) => {
 		console.error('classquiz socket error', e);
 	});
 
 	let host_available = $state(true);
 	let confirming_leave = $state(false);
 
-	socket.on('admin_disconnected', () => {
+	onSocket('admin_disconnected', () => {
 		host_available = false;
 	});
-	socket.on('admin_reconnected', () => {
+	onSocket('admin_reconnected', () => {
 		host_available = true;
 		confirming_leave = false;
 	});
@@ -293,29 +299,31 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - Play</title>
 </svelte:head>
 <div
-	class="min-h-screen min-w-full"
-	style="background: {bg_color ? bg_color : 'transparent'}"
-	class:text-black={bg_color}
+	class:cq-live-surface={gameData !== undefined}
+	style:background-color={bg_color}
 >
+	{#if gameData !== undefined}
+		<header class="cq-shell flex flex-wrap justify-end gap-3 mb-4"><Appearance /></header>
+	{/if}
 	<div>
 		{#if !gameMeta.started && gameData === undefined}
-			<JoinGame bind:game_pin bind:game_mode bind:username />
+			<JoinGame bind:game_pin bind:game_mode bind:username message={join_message} />
 		{:else if JSON.stringify(final_results) !== JSON.stringify([null])}
 			<ShowEndScreen bind:data={scores} show_final_results={true} {username} />
 		{:else if gameData !== undefined && question_index === ''}
 			<ShowTitle
 				title={selected_language
-					? (gameData.meta_translations[selected_language]?.title ?? gameData.title)
+					? (gameData.meta_translations?.[selected_language]?.title ?? gameData.title)
 					: gameData.title}
 				description={selected_language
-					? (gameData.meta_translations[selected_language]?.description ??
+					? (gameData.meta_translations?.[selected_language]?.description ??
 						gameData.description)
 					: gameData.description}
 				cover_image={gameData.cover_image}
 			/>
-		{:else if gameMeta.started && gameData !== undefined && question_index !== '' && answer_results === undefined}
+		{:else if gameMeta.started && gameData !== undefined && question && question_index !== '' && answer_results === undefined}
 			{#key unique}
-				<div class="text-black dark:text-black">
+				<div>
 					<Question
 						bind:game_mode
 						bind:question
@@ -334,11 +342,10 @@ SPDX-License-Identifier: MPL-2.0
 					<h1 class="text-3xl">{$t('admin_page.no_answers')}</h1>
 				</div>
 			{:else}
-				<div>
-					<h2 class="text-center text-3xl mb-8">{$t('words.result', { count: 2 })}</h2>
-				</div>
 				{#key unique}
-					<KahootResults {username} question_results={answer_results} {scores} />
+					<KahootResults {username} question_results={answer_results} {scores}
+						poll={question?.type === QuizQuestionType.VOTING}
+						show_verdict={!question?.hide_results} />
 				{/key}
 			{/if}
 		{/if}
@@ -365,8 +372,8 @@ SPDX-License-Identifier: MPL-2.0
 	{/if}
 </div>
 {#if available_languages && gameData !== undefined && JSON.stringify(final_results) === JSON.stringify( [null] )}
-	<div class="fixed bottom-5 left-1/2 bg-gray-50 dark:bg-gray-700 rounded-lg">
-		<select bind:value={selected_language} class="h-full w-full p-2">
+	<div class="cq-shell mt-4 pb-4 text-end">
+		<select bind:value={selected_language} aria-label="Question language" class="cq-input">
 			<option value={default_language}>{default_language}</option>
 			{#each available_languages as lng}
 				<option value={lng}>{lng}</option>

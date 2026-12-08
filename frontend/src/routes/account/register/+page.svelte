@@ -80,7 +80,7 @@ SPDX-License-Identifier: MPL-2.0
 <svelte:head>
 	<title>ClassQuiz - Register</title>
 </svelte:head>
-<div class="flex items-center justify-center min-h-screen px-4">
+<div class="cq-workspace flex items-center justify-center min-h-[calc(100dvh-5rem)]">
 	<div>
 		<div
 			class="w-full max-w-sm mx-auto overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800"

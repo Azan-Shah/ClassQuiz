@@ -8,9 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 	import type { Answers, Question } from '$lib/quiz_types';
 	import { QuizQuestionType } from '$lib/quiz_types';
 	import { onMount } from 'svelte';
-	import { fade } from 'svelte/transition';
 	import { getLocalization } from '$lib/i18n';
-
 
 	interface Props {
 		questions: Question[];
@@ -18,22 +16,17 @@ SPDX-License-Identifier: MPL-2.0
 		selected_question: number;
 	}
 
-	let { questions = $bindable(), open = $bindable(), selected_question = $bindable() }: Props = $props();
+	let {
+		questions = $bindable(),
+		open = $bindable(),
+		selected_question = $bindable()
+	}: Props = $props();
 
 	const { t } = getLocalization();
+	let dialog: HTMLDialogElement;
 	onMount(() => {
-		document.body.addEventListener('keydown', close_start_game_if_esc_is_pressed);
+		dialog.showModal();
 	});
-	const close_start_game_if_esc_is_pressed = (key: KeyboardEvent) => {
-		if (key.code === 'Escape') {
-			open = false;
-		}
-	};
-	const on_parent_click = (e: Event) => {
-		if (e.target === e.currentTarget) {
-			open = false;
-		}
-	};
 
 	const question_types: {
 		name: string;
@@ -90,48 +83,58 @@ SPDX-License-Identifier: MPL-2.0
 			time: '20',
 			question: '',
 			image: undefined,
-			answers: question_types[index].answers,
+			answers: structuredClone(question_types[index].answers),
 			score_multiplier: 1.0
 		};
 		questions = [...questions, { ...empty_question }];
 		selected_question = questions.length - 1;
-		open = false;
+		dialog.close();
 	};
 </script>
 
-<div
-	class="fixed top-0 left-0 w-screen h-screen flex bg-black/50 z-50"
-	onclick={on_parent_click}
-	transition:fade={{ duration: 100 }}
+<dialog
+	class="cq-card question-types"
+	aria-labelledby="question-types-title"
+	bind:this={dialog}
+	onclose={() => {
+		open = false;
+	}}
 >
-	<div
-		class="m-auto w-2/3 h-5/6 rounded-sm shadow-2xl bg-white dark:bg-gray-600 p-6 flex flex-col"
-	>
-		<h1 class="text-center text-3xl mb-6">{$t('quiztivity.editor.select_page_type')}</h1>
-		<div class="grid grid-cols-4 gap-4 overflow-y-scroll">
-			{#each question_types as qt, i}
-				<div class="rounded-sm p-6 border-[#B07156] border">
-					<button
-						class="text-xl text-black dark:text-white"
-						onclick={() => {
-							add_question(i);
-						}}>{qt.name}</button
-					>
-					<p class="text-sm">{qt.description}</p>
-				</div>
-			{/each}
-		</div>
-
-		<div class="mt-auto flex justify-center">
-			<p>
-				{$t('editor.need_more_help')}
-				<a
-					href="/docs/quiz/question-types"
-					target="_blank"
-					class="text-sm font-bold underline text-blue-500 dark:text-blue-400"
-					>{$t('editor.visit_docs')}</a
-				>
-			</p>
-		</div>
+	<header class="flex flex-wrap gap-2 items-center justify-between mb-4">
+		<h2 id="question-types-title" class="text-xl font-bold">Choose a question type</h2>
+		<button class="cq-button cq-secondary" type="button" onclick={() => dialog.close()}
+			>{$t('words.close')}</button
+		>
+	</header>
+	<div class="grid gap-2 sm:grid-cols-2">
+		{#each question_types as option, index}
+			<button class="cq-answer type-option" type="button" onclick={() => add_question(index)}>
+				<strong>{option.name}</strong>
+				<span class="cq-muted text-sm">{option.description}</span>
+			</button>
+		{/each}
 	</div>
-</div>
+	<p class="mt-4">
+		<a class="underline" href="/docs/quiz/question-types" target="_blank" rel="noopener"
+			>{$t('editor.visit_docs')}</a
+		>
+	</p>
+</dialog>
+
+<style>
+	.question-types {
+		width: min(42rem, calc(100vw - 1.5rem));
+		max-height: calc(100dvh - 1.5rem);
+		margin: auto;
+		padding: 1rem;
+		color: var(--cq-ink);
+	}
+	.question-types::backdrop {
+		background: rgb(15 23 42 / 58%);
+	}
+	.type-option {
+		display: grid;
+		gap: 0.2rem;
+		padding: 0.75rem;
+	}
+</style>

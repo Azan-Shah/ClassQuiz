@@ -6,249 +6,253 @@ SPDX-License-Identifier: MPL-2.0
 
 <script lang="ts">
 	import { socket } from '$lib/socket';
-	import { onDestroy, onMount } from 'svelte';
-	import { browser } from '$app/environment';
-	import * as Sentry from '@sentry/browser';
+	import { onMount, tick } from 'svelte';
 	import { getLocalization } from '$lib/i18n';
 	import Cookies from 'js-cookie';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { hcaptcha_site_key, recaptcha_key, sentry_dsn } from '$lib/config';
-
-	const { t } = getLocalization();
+	import { hcaptcha_site_key, recaptcha_key } from '$lib/config';
+	import Appearance from '$lib/components/Appearance.svelte';
 
 	interface Props {
 		game_pin: string;
-		game_mode: any;
-		username: any;
+		game_mode: string | undefined;
+		username: string;
+		message?: string;
 	}
 
 	let {
 		game_pin = $bindable(),
 		game_mode = $bindable(),
-		username = $bindable()
+		username = $bindable(),
+		message = ''
 	}: Props = $props();
-	let custom_field = $state();
-	let custom_field_value = $state();
-	let captcha_enabled = $state();
-
-	let hcaptchaSitekey = hcaptcha_site_key;
-
-	let hcaptcha = {
-		execute: async (_a, _b) => ({ response: '' }), // eslint-disable-line @typescript-eslint/no-unused-vars
-		// eslint-disable-next-line @typescript-eslint/no-empty-function
-		render: (_a, _b) => {} // eslint-disable-line @typescript-eslint/no-unused-vars
-	};
-	let hcaptchaWidgetID;
+	const { t } = getLocalization();
+	let phase = $state<'code' | 'details'>('code');
+	let custom_field = $state<string>();
+	let custom_field_value = $state('');
+	let captcha_enabled = $state(false);
+	let checking = $state(false);
+	let joining = $state(false);
+	let error = $state('');
+	let widget: string | number | undefined;
+	let name_input: HTMLInputElement;
+	let pin_input: HTMLInputElement;
 
 	onMount(() => {
-		if (browser) {
-			prefetch_username();
-			hcaptcha = window.hcaptcha;
-			if (hcaptcha.render) {
-				hcaptchaWidgetID = hcaptcha.render('hcaptcha', {
-					sitekey: hcaptchaSitekey,
-					size: 'invisible',
-					theme: 'dark'
-				});
-			}
-		}
+		const started_with_pin = /^\d{6}$/.test(game_pin);
+		void fetch('/api/v1/users/me')
+			.then(async (res) => {
+				if (!res.ok) return;
+				const user = await res.json();
+				if (!username) username = user.username;
+			})
+			.catch(() => {});
+		if (started_with_pin) void check_pin();
+
+		const failed_join = () => {
+			joining = false;
+		};
+		const game_missing = () => {
+			change_code();
+			error = 'That join code is no longer active.';
+		};
+		socket.on('game_not_found', game_missing);
+		socket.on('username_already_exists', failed_join);
+		socket.on('game_already_started', failed_join);
+		socket.on('error', failed_join);
+		socket.on('disconnect', failed_join);
+
+		return () => {
+			socket.off('game_not_found', game_missing);
+			socket.off('username_already_exists', failed_join);
+			socket.off('game_already_started', failed_join);
+			socket.off('error', failed_join);
+			socket.off('disconnect', failed_join);
+		};
 	});
 
-	onDestroy(() => {
-		if (browser) {
-			hcaptcha = {
-				execute: async () => ({ response: '' }),
-				// eslint-disable-next-line @typescript-eslint/no-empty-function
-				render: () => {}
-			};
-		}
-	});
-
-	const prefetch_username = async () => {
-		const res = await fetch('/api/v1/users/me');
-		if (res.status !== 200) {
-			return;
-		}
-		const json = await res.json();
-		username = json.username;
-	};
-
-	const set_game_pin = async () => {
-		let process_var;
+	async function check_pin(event?: SubmitEvent) {
+		event?.preventDefault();
+		if (checking || !/^\d{6}$/.test(game_pin)) return;
+		const entered_pin = game_pin;
+		checking = true;
+		error = '';
 		try {
-			process_var = process;
+			const res = await fetch(`/api/v1/quiz/play/check_captcha/${entered_pin}`);
+			if (entered_pin !== game_pin) return;
+			if (!res.ok) {
+				error =
+					res.status === 404
+						? 'That join code is not active. Check the code and try again.'
+						: 'Could not check the code. Try again.';
+				return;
+			}
+
+			const room = await res.json();
+			if (entered_pin !== game_pin) return;
+			captcha_enabled = room.enabled;
+			game_mode = room.game_mode;
+			custom_field = room.custom_field || undefined;
+			phase = 'details';
 		} catch {
-			process_var = { env: { API_URL: undefined } };
+			error = 'Could not reach the session. Check your connection and try again.';
+		} finally {
+			checking = false;
+			await tick();
+			if (phase === 'details' && document.activeElement !== name_input) name_input?.focus();
 		}
+	}
 
-		const res = await fetch(
-			`${process_var.env.API_URL ?? ''}/api/v1/quiz/play/check_captcha/${game_pin}`
-		);
-		const json = await res.json();
-		game_mode = json.game_mode;
-		if (res.status === 200) {
-			captcha_enabled = json.enabled;
-			custom_field = json.custom_field;
-		}
-		if (res.status === 404) {
-			/*			alertModal.set({
-                open: true,
-                title: 'Game not found',
-                body: 'The game pin you entered seems invalid.'
-            });*/
-			if (browser) {
-				alert('Game not found');
-			}
-			game_pin = '';
-			return;
-		}
-		if (res.status !== 200) {
-			/*			alertModal.set({
-                open: true,
-                body: `Unknown error with response-code ${res.status}`,
-                title: 'Unknown Error'
-            });*/
-			alert('Unknown error');
-			return;
-		}
-	};
+	function change_code() {
+		phase = 'code';
+		game_pin = '';
+		error = '';
+		custom_field_value = '';
+		custom_field = undefined;
+		captcha_enabled = false;
+		joining = false;
+		if (widget !== undefined) window.hcaptcha?.remove?.(widget);
+		widget = undefined;
+		void tick().then(() => { if (phase === 'code') pin_input?.focus(); });
+	}
 
-	$effect(() => {
-		if (game_pin.length > 5) {
-			set_game_pin();
+	async function captcha_response(): Promise<string | undefined> {
+		if (!captcha_enabled) return undefined;
+		if (hcaptcha_site_key && window.hcaptcha?.render) {
+			widget ??= window.hcaptcha.render('hcaptcha', {
+				sitekey: hcaptcha_site_key,
+				size: 'invisible',
+				theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+			});
+			const { response } = await window.hcaptcha.execute(widget, { async: true });
+			return response;
 		}
-	});
-
-	const setUsername = async (e: Event) => {
-		e.preventDefault();
-		if (username.length <= 3) {
-			return;
-		}
-		let captcha_resp: string;
-		if (Cookies.get('kicked')) {
-			console.log("%cYou're Banned!", 'font-size:6rem');
-			return;
-		}
-
-		if (captcha_enabled) {
-			if (hcaptchaSitekey) {
-				try {
-					const { response } = await hcaptcha.execute(hcaptchaWidgetID, {
-						async: true
-					});
-					captcha_resp = response;
-					socket.emit('join_game', {
-						username: username,
-						game_pin: game_pin,
-						captcha: captcha_resp,
-						custom_field: custom_field ? custom_field_value : undefined
-					});
-				} catch (e) {
-					if (sentry_dsn !== null) {
-						Sentry.captureException(e);
-					}
-					/*					alertModal.set({
-                        open: true,
-                        body: "The captcha failed, which is normal, but most of the time it's fixed by reloading!",
-                        title: 'Captcha failed'
-                    });*/
-					alert('Captcha failed!');
-					window.location.reload();
-				}
-			} else if (recaptcha_key) {
-				// eslint-disable-next-line no-undef
-				grecaptcha.ready(() => {
-					// eslint-disable-next-line no-undef
-					grecaptcha.execute(recaptcha_key, { action: 'submit' }).then(function (token) {
-						socket.emit('join_game', {
-							username: username,
-							game_pin: game_pin,
-							captcha: token,
-							custom_field: custom_field ? custom_field_value : undefined
-						});
-					});
-				});
-			}
-		} else {
-			socket.emit('join_game', {
-				username: username,
-				game_pin: game_pin,
-				captcha: undefined,
-				custom_field: custom_field ? custom_field_value : undefined
+		if (recaptcha_key && window.grecaptcha) {
+			return new Promise((resolve, reject) => {
+				window.grecaptcha.ready(() =>
+					window.grecaptcha
+						.execute(recaptcha_key, { action: 'submit' })
+						.then(resolve, reject)
+				);
 			});
 		}
-	};
-	socket.on('game_not_found', () => {
-		game_pin = '';
-		if (browser) {
-			alert('Game not found');
-		}
-	});
-	$effect(() => {
-		const cleaned = game_pin.replace(/\D/g, '');
-		if (game_pin.replace(/\D/g, '') === game_pin) {
+		throw new Error('CAPTCHA is unavailable');
+	}
+
+	async function join(event: SubmitEvent) {
+		event.preventDefault();
+		if (joining || username.length <= 3) return;
+		if (Cookies.get('kicked')) {
+			error = 'You cannot rejoin this session right now.';
 			return;
 		}
-		game_pin = cleaned;
-	});
+		error = '';
+		joining = true;
+		try {
+			const captcha = await captcha_response();
+			socket.emit('join_game', {
+				username,
+				game_pin,
+				captcha,
+				custom_field: custom_field ? custom_field_value : undefined
+			});
+		} catch {
+			error = 'Could not complete the CAPTCHA. Try again.';
+			joining = false;
+		}
+	}
 </script>
 
 <svelte:head>
-	{#if captcha_enabled && hcaptchaSitekey}
-		<script src="https://js.hcaptcha.com/1/api.js" async defer></script>
-	{/if}
-	{#if recaptcha_key && captcha_enabled}
+	{#if captcha_enabled && hcaptcha_site_key}
+		<script src="https://js.hcaptcha.com/1/api.js?render=explicit" async defer></script>
+	{:else if captcha_enabled && recaptcha_key}
 		<script src="https://www.google.com/recaptcha/api.js?render={recaptcha_key}"></script>
 	{/if}
 </svelte:head>
 
-{#if game_pin === '' || game_pin.length < 6}
-	<div class="flex flex-col justify-center align-center w-screen h-screen">
-		<form class="flex-col flex justify-center align-center mx-auto">
-			<h1 class="text-lg text-center">{$t('words.game_pin')}</h1>
-			<input
-				class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
-				bind:value={game_pin}
-				maxlength="6"
-				inputmode="numeric"
-			/>
-			<!--				use:tippy={{content: "Please enter the game pin", sticky: true, placement: 'top'}}-->
-
-			<br />
-			<div class="mt-2">
-				<BrownButton disabled={game_pin.length < 6}>{$t('words.submit')}</BrownButton>
-			</div>
-		</form>
-	</div>
-{:else}
-	<div class="flex flex-col justify-center align-center w-screen h-screen">
-		<form onsubmit={setUsername} class="flex-col flex justify-center align-center mx-auto">
-			<h1 class="text-lg text-center">{$t('words.username')}</h1>
-			<input
-				class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
-				bind:value={username}
-				maxlength="17"
-			/>
-			{#if custom_field}
-				<h1 class="text-lg text-center">{custom_field}</h1>
-				<input
-					class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
-					bind:value={custom_field_value}
-				/>
-			{/if}
-
-			<div class="mt-2">
-				<BrownButton disabled={username.length <= 3} onclick={setUsername}
-					>{$t('words.submit')}</BrownButton
+<main class="cq-join">
+	<div class="fixed top-3 end-3"><Appearance /></div>
+	<section class="cq-card cq-join-card" aria-labelledby="join-title">
+		<a href="/" class="marck-script text-2xl font-bold">ClassQuiz</a>
+		<h1 id="join-title" class="cq-slide-title mt-4 mb-5">Join a session</h1>
+		{#if phase === 'code'}
+			<form class="cq-stack" onsubmit={check_pin}>
+				<div class="grid gap-2">
+					<label for="join-code" class="font-semibold">{$t('words.game_pin')}</label>
+					<input
+						id="join-code"
+						class="cq-input cq-numeric text-xl font-semibold tracking-widest"
+						bind:this={pin_input}
+						bind:value={
+							() => game_pin,
+							(value) => {
+								game_pin = value.replace(/\D/g, '').slice(0, 6);
+								error = '';
+							}
+						}
+						inputmode="numeric"
+						autocomplete="off"
+						placeholder="123456"
+						maxlength="6"
+						required
+					/>
+				</div>
+				<button
+					class="cq-button cq-primary"
+					type="submit"
+					disabled={game_pin.length !== 6 || checking}
+				>
+					{checking ? 'Checking code…' : 'Continue'}
+				</button>
+			</form>
+		{:else}
+			<div class="mb-4 flex flex-wrap justify-between items-center gap-2">
+				<span class="cq-status">{game_pin}</span>
+				<button
+					type="button"
+					class="cq-button cq-secondary text-sm"
+					onclick={change_code}
+					disabled={joining}>Change code</button
 				>
 			</div>
-		</form>
-	</div>
-{/if}
-<div
-	id="hcaptcha"
-	class="h-captcha"
-	data-sitekey={hcaptchaSitekey}
-	data-size="invisible"
-	data-theme="dark"
-></div>
+			<form class="cq-stack" onsubmit={join}>
+				<div class="grid gap-2">
+					<label for="join-name" class="font-semibold">{$t('words.username')}</label>
+					<input
+						id="join-name"
+						class="cq-input"
+						bind:this={name_input}
+						bind:value={username}
+						maxlength="17"
+						minlength="4"
+						autocomplete="nickname"
+						required
+					/>
+				</div>
+				{#if custom_field}
+					<div class="grid gap-2">
+						<label for="join-custom-field" class="font-semibold">{custom_field}</label>
+						<input
+							id="join-custom-field"
+							class="cq-input"
+							bind:value={custom_field_value}
+						/>
+					</div>
+				{/if}
+				<button
+					class="cq-button cq-primary"
+					type="submit"
+					disabled={username.length <= 3 || joining}
+				>
+					{joining ? 'Joining…' : 'Join session'}
+				</button>
+			</form>
+		{/if}
+		{#if error || message}
+			<p class="mt-4 text-sm" style:color="var(--cq-danger)" role="alert">
+				{error || message}
+			</p>
+		{/if}
+		<div id="hcaptcha"></div>
+	</section>
+</main>

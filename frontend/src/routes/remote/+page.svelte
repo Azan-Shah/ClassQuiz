@@ -26,7 +26,7 @@ SPDX-License-Identifier: MPL-2.0
 	let timer_res = $state(undefined);
 	let selected_question = $state(-1);
 	let game_started = $state(false);
-	let question_results = $state();
+	let question_results = $state<{ answer: string }[] | null>();
 	let final_results = $state([null]);
 	let warnToLeave = true;
 	let dataexport_download_a: HTMLAnchorElement = $state();
@@ -136,7 +136,8 @@ SPDX-License-Identifier: MPL-2.0
 
 	socket.on('question_results', (data) => {
 		try {
-			question_results = JSON.parse(data);
+			const results = typeof data === 'string' ? JSON.parse(data) : data;
+			question_results = Array.isArray(results) ? results : undefined;
 			timer_res = '0';
 		} catch {
 			question_results = undefined;
@@ -183,7 +184,7 @@ SPDX-License-Identifier: MPL-2.0
 		{#if JSON.stringify(final_results) === JSON.stringify([null])}
 			<button onclick={get_final_results} class="admin-button">Get final results </button>
 		{:else}
-			<div class="w-screen flex justify-center mt-16">
+			<div class="w-full flex justify-center mt-16">
 				<button onclick={request_answer_export} class="admin-button"
 					>{$t('admin_page.export_results')}</button
 				>
@@ -237,7 +238,7 @@ SPDX-License-Identifier: MPL-2.0
 			<c.default question={game_data.questions[selected_question]} />
 		{/await}
 	{:else}
-		<div class="flex flex-col justify-center w-screen h-1/6">
+		<div class="cq-slide flex flex-col justify-center">
 			<h1 class="text-6xl text-center">
 				{@html game_data.questions[selected_question].question}
 			</h1>
@@ -282,8 +283,8 @@ SPDX-License-Identifier: MPL-2.0
 				<Spinner />
 			{:then c}
 				<c.default
-					bind:data={question_results}
-					bind:question={game_data.questions[selected_question]}
+					data={question_results}
+					question={game_data.questions[selected_question]}
 				/>
 			{/await}
 		{/if}
@@ -304,7 +305,7 @@ SPDX-License-Identifier: MPL-2.0
 		</div>
 	{/await}
 {/if}
-<div class="fixed top-0 right-0">
+<div class="fixed top-2 end-2">
 	{#if control_visible}
 		<button
 			onclick={() => {

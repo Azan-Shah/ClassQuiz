@@ -147,7 +147,7 @@ SPDX-License-Identifier: MPL-2.0
 {#await getUser()}
 	<Spinner />
 {:then user}
-	<div class="w-full grid grid-cols-6">
+	<div class="cq-workspace grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
 		<div>
 			<img
 				class="rounded-md md:w-80"
@@ -160,8 +160,8 @@ SPDX-License-Identifier: MPL-2.0
 				>
 			</div>
 		</div>
-		<div class="grid grid-rows-2 col-start-2 col-end-7">
-			<div class="grid grid-cols-2">
+		<div class="cq-card p-4 grid gap-4">
+			<div class="grid gap-4 md:grid-cols-2">
 				<div>
 					<h1 class="text-4xl font-bold my-2">{user.username}</h1>
 					<p class="text-lg mb-6 md:max-w-lg">

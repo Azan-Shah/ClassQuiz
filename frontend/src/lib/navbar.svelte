@@ -34,28 +34,26 @@ SPDX-License-Identifier: MPL-2.0
 
 	let darkMode = $state(false);
 	if (browser) {
-		darkMode =
-			localStorage.theme === 'dark' ||
-			(!('theme' in localStorage) &&
-				window.matchMedia('(prefers-color-scheme: dark)').matches);
+		darkMode = localStorage.theme === 'dark';
 	}
 
 	const switchDarkMode = () => {
-		!darkMode ? localStorage.setItem('theme', 'dark') : localStorage.setItem('theme', 'light');
-		window.location.reload();
+		darkMode = !darkMode;
+		localStorage.setItem('theme', darkMode ? 'dark' : 'light');
+		document.documentElement.classList.toggle('dark', darkMode);
 	};
 </script>
 
-<nav class="w-screen px-4 lg:px-10 py-2 fixed backdrop-blur-2xl bg-white/70 shadow-md z-30 top-0">
+<nav class="cq-nav px-4 lg:px-10 py-2 fixed z-30 top-0">
 	<!-- Desktop navbar -->
 	<div class="hidden lg:flex lg:items-center lg:flex-row lg:justify-between">
 		<div class="lg:flex lg:items-center lg:flex-row gap-1">
 			<a
 				href="/"
-				class="font-black tracking-tight text-xl lg:text-2xl text-black marck-script link-hover px-3 lg:px-5"
+				class="font-black tracking-tight text-xl lg:text-2xl marck-script link-hover px-3 lg:px-5"
 				>ClassQuiz</a
 			>
-			<a class="btn-nav border-2 rounded-sm" href="/play">{$t('words.play')}</a>
+			<a class="btn-nav cq-status" href="/play">{$t('words.play')}</a>
 			<a class="btn-nav" href="/explore">{$t('words.explore')}</a>
 			<a class="btn-nav" href="/search">{$t('words.search')}</a>
 			{#if $signedIn}
@@ -94,7 +92,7 @@ SPDX-License-Identifier: MPL-2.0
 			{#if $signedIn}
 				<a class="btn-nav" href="/api/v1/users/logout">{$t('words.logout')}</a>
 			{:else}
-				{#if registration_disabled}
+				{#if !registration_disabled}
 					<a class="btn-nav" href="/account/register">{$t('words.register')}</a>
 				{/if}
 
@@ -170,7 +168,7 @@ SPDX-License-Identifier: MPL-2.0
 		<div class="flex items-center justify-between">
 			<a
 				href="/"
-				class="font-black tracking-tight text-xl lg:text-2xl text-black marck-script link-hover px-3 lg:px-5"
+				class="font-black tracking-tight text-xl lg:text-2xl marck-script link-hover px-3 lg:px-5"
 				>ClassQuiz</a
 			>
 			<a class="btn-nav flex" href="/play">{$t('words.play')}</a>
@@ -323,7 +321,7 @@ SPDX-License-Identifier: MPL-2.0
 				{#if $signedIn}
 					<a class="btn-nav" href="/api/v1/users/logout">{$t('words.logout')}</a>
 				{:else}
-					{#if registration_disabled}
+					{#if !registration_disabled}
 						<a class="btn-nav" href="/account/register">{$t('words.register')}</a>
 					{/if}
 

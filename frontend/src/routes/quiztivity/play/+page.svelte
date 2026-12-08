@@ -26,7 +26,7 @@ SPDX-License-Identifier: MPL-2.0
 	let current_slide: QuizTivityPage = $derived(quiztivity.pages[current_slide_index]);
 </script>
 
-<div class="w-full h-full flex flex-col overflow-scroll">
+<div class="cq-workspace min-h-dvh flex flex-col">
 	<div class="w-full h-full">
 		{#if current_slide.type === QuizTivityTypes.MARKDOWN}
 			{#await import('$lib/quiztivity/components/markdown/play.svelte') then c}

@@ -17,11 +17,11 @@ export interface IGameState {
 	timer_res: string;
 	question_results: any;
 	answer_count: number;
+	poll_counts: Record<string, number>;
 	shown_question_now: number;
 	final_results: Array<null> | Array<Array<PlayerAnswer>>;
 	game_started: boolean;
 	quiz_data: PlayGame;
 	control_visible: boolean;
 
-	constructor(game_id: string);
 }

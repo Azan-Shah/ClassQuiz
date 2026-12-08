@@ -157,9 +157,10 @@ SPDX-License-Identifier: MPL-2.0
 				canvas.import.json(JSON.parse(data.answers));
 			}
 		}
-		canvas.on('*', () => {
+		const persist = () => {
 			data.answers = JSON.stringify(canvas.export.toJson());
-		});
+		};
+		canvas.on('*', persist);
 		canvas.on('selection:change', (data) => {
 			/*			data.shapes[0].update({fill: "#ffffff"})
 						console.log(data.shapes[0])*/
@@ -170,6 +171,11 @@ SPDX-License-Identifier: MPL-2.0
 				selected_el = null;
 			}
 		});
+		return () => {
+			canvas.off('*', persist);
+			set_correct_height.disconnect();
+			canvas.board.stage.destroy();
+		};
 	});
 </script>
 
@@ -218,6 +224,7 @@ SPDX-License-Identifier: MPL-2.0
 		<div class="flex flex-col pr-2 rounded-t-lg z-40 pt-2">
 			<button
 				class="ml-auto"
+				aria-label="Add slide element"
 				onclick={() => {
 					selected_element = selected_element === null ? undefined : null;
 				}}

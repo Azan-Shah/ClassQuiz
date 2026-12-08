@@ -48,6 +48,7 @@ allowed_image_extensions = [".gif", ".jpg", ".jpeg", ".png", ".svg", ".webp", ".
 
 class InitEditorResponse(BaseModel):
     token: str
+    quiz_id: uuid.UUID
 
 
 class EditSessionData(BaseModel):
@@ -81,7 +82,7 @@ async def init_editor(edit: bool, quiz_id: UUID | None = None, user: User = Depe
         EditSessionData(quiz_id=quiz_id, edit=edit, user_id=user.id).model_dump_json(),
         ex=3600,
     )
-    return InitEditorResponse(token=edit_id)
+    return InitEditorResponse(token=edit_id, quiz_id=quiz_id)
 
 
 @router.post("/finish")

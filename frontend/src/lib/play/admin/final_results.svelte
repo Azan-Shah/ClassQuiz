@@ -6,72 +6,55 @@ SPDX-License-Identifier: MPL-2.0
 
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { fly } from 'svelte/transition';
 	import { getLocalization } from '$lib/i18n';
 
-	const { t } = getLocalization();
-
-	import { fly } from 'svelte/transition';
-	import confetti from 'canvas-confetti';
 	interface Props {
-		data: any;
-		username?: any;
+		data: Record<string, number>;
+		username?: string;
 		show_final_results: boolean;
 	}
 
 	let { data = $bindable(), username, show_final_results }: Props = $props();
-
-	let player_names = $derived(Object.keys(data).sort((a, b) => {
-		const scoreA = parseFloat(data[a]) || 0;
-		const scoreB = parseFloat(data[b]) || 0;
-		return scoreB - scoreA;
-	}));
-
-	let player_count_or_five = $derived(player_names.length >= 5 ? 5 : player_names.length);
-
-	let canvas: HTMLCanvasElement = $state();
+	const { t } = getLocalization();
+	let names = $derived(Object.keys(data).sort((a, b) => Number(data[b]) - Number(data[a])));
+	let reduced_motion = $state(false);
 	onMount(() => {
-		setTimeout(
-			() => {
-				confetti.create(canvas, {
-					resize: true,
-					useWorker: true
-				});
-				confetti({ particleCount: 200, spread: 160 });
-			},
-			player_count_or_five * 1200 - 800
-		);
+		reduced_motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 	});
 </script>
 
 {#if show_final_results}
-	<canvas bind:this={canvas}></canvas>
-	<div>
-		{#each player_names as player, i}
-			{#if i <= player_count_or_five - 1}
-				<p
-					in:fly|global={{ y: -300, delay: player_count_or_five * 1200 - (i + 1) * 1000 }}
-					style="font-size: {player_count_or_five - i / 2}rem"
-					class="text-center"
-				>
-					{$t('play_page.final_result_rank', {
-						place: i + 1,
-						username: player,
-						points: data[player]
-					})}
-				</p>
-			{/if}
-		{/each}
-	</div>
-	{#if data[username]}
-		<div class="fixed bottom-0 left-0 flex justify-center w-full mb-6">
-			<div class="mx-auto p-2 border-[#B07156] border-4 rounded-sm">
-				<p class="text-center">{$t('play_page.your_score', { score: data[username] })}</p>
-				{#each player_names as player, i}
-					{#if player === username}
-						<p class="text-center">{$t('play_page.your_place', { place: i + 1 })}</p>
-					{/if}
+	<section class="cq-slide" aria-labelledby="final-heading">
+		<h1 id="final-heading" class="cq-slide-title mb-5">Final leaderboard</h1>
+		{#if names.length}
+			<ol class="grid gap-2">
+				{#each names.slice(0, 5) as player, index (player)}
+					<li
+						class="cq-answer"
+						style:background={index === 0 ? 'var(--cq-tint)' : undefined}
+						in:fly={{
+							y: reduced_motion ? 0 : 10,
+							duration: reduced_motion ? 0 : 200,
+							delay: reduced_motion ? 0 : index * 45
+						}}
+					>
+						<span class="cq-answer-key cq-numeric">{index + 1}</span>
+						<span class="grow font-semibold">{player}</span>
+						<span class="cq-numeric shrink-0 font-bold">{data[player]}</span>
+					</li>
 				{/each}
+			</ol>
+		{:else}<p class="cq-muted">No scores were recorded.</p>{/if}
+		{#if username && Object.hasOwn(data, username)}
+			<div class="flex flex-wrap gap-2 mt-5">
+				<span class="cq-status"
+					>{$t('play_page.your_score', { score: data[username] })}</span
+				>
+				<span class="cq-status"
+					>{$t('play_page.your_place', { place: names.indexOf(username) + 1 })}</span
+				>
 			</div>
-		</div>
-	{/if}
+		{/if}
+	</section>
 {/if}

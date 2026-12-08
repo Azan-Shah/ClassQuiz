@@ -19,7 +19,7 @@ from .models import SubmitAnswerDataOrderType
 async def check_captcha(captcha_data: str) -> bool:
     async with aiohttp.ClientSession() as session:
         try:
-            if settings.hcaptcha_key is not None:
+            if settings.hcaptcha_key:
                 try:
                     async with session.post(
                         "https://hcaptcha.com/siteverify",
@@ -33,7 +33,7 @@ async def check_captcha(captcha_data: str) -> bool:
                             return
                 except KeyError:
                     return False
-            elif settings.recaptcha_key is not None:
+            elif settings.recaptcha_key:
                 async with session.post(
                     "https://www.google.com/recaptcha/api/siteverify",
                     data={

@@ -53,6 +53,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 COPY *start.sh /app/
 RUN chmod +x start.sh
+RUN install -d -o nonroot -g nonroot /app/data
 USER nonroot
 
 

@@ -41,7 +41,7 @@ SPDX-License-Identifier: MPL-2.0
 	};
 </script>
 
-<div class="h-full">
+<div class="cq-workspace min-h-dvh">
 	<Editor bind:data={quiztivity} on:save={save_quiztivity} bind:saving />
 </div>
 

@@ -104,12 +104,12 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - Import</title>
 </svelte:head>
 
-<div class="flex items-center justify-center h-full px-4">
+<div class="cq-workspace flex items-center justify-center">
 	<div>
 		<span class="p-4"></span>
 
 		<div
-			class="lg:w-[64rem] lg:max-w-[64rem] w-screen max-w-screen mx-auto overflow-hidden bg-white rounded-lg shadow-md dark:bg-gray-800"
+			class="cq-card w-full max-w-5xl mx-auto overflow-hidden"
 		>
 			<div class="px-6 py-4">
 				<h2 class="text-3xl font-bold text-center text-gray-700 dark:text-white">

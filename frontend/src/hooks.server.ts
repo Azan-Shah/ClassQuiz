@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleFetch } from '@sveltejs/kit';
 import * as jose from 'jose';
 
 /** @type {import('@sveltejs/kit').Handle} */
@@ -39,4 +39,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	event.locals.email = jwt.sub;
 	return resolve(event);
+};
+
+
+// SvelteKit handles same-origin SSR fetches internally, ahead of the external proxy.
+export const handleFetch: HandleFetch = ({ event, request, fetch }) => {
+	const url = new URL(request.url);
+	const api = process.env.API_URL;
+	if (!api || url.origin !== event.url.origin || !url.pathname.startsWith('/api/') || !['GET', 'HEAD'].includes(request.method)) {
+		return fetch(request);
+	}
+	const upstream = new URL(url.pathname + url.search, api);
+	const forwarded = new Request(upstream, request);
+	if (!forwarded.headers.has('cookie')) {
+		const cookie = event.request.headers.get('cookie');
+		if (cookie) forwarded.headers.set('cookie', cookie);
+	}
+	return fetch(forwarded);
 };

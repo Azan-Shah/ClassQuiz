@@ -5,83 +5,68 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { ABCDAnswerWithoutSolution, QuizQuestionType, ReturnQuestion } from '$lib/quiz_types';
+	import type { ABCDAnswerWithoutSolution, ReturnQuestion } from '$lib/quiz_types';
 	import { get_foreground_color } from '$lib/helpers';
 	import { kahoot_icons } from '$lib/play/kahoot_mode_assets/kahoot_icons';
-	import CircularTimer from '$lib/play/circular_progress.svelte';
-	// import CircularTimer from '$lib/play/circular_progress.svelte';
-	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
+	import { answer_palette } from '$lib/play/answer-palette';
 
 	interface Props {
-		question: Omit<ReturnQuestion, 'answers'|"type"> & { answers: ABCDAnswerWithoutSolution[]; type: QuizQuestionType.CHECK };
+		options: ABCDAnswerWithoutSolution[];
 		selected_answer?: string;
-		game_mode: any;
-		timer_res: any;
-		circular_progress: any;
-		selected_language?: string
-		translations?: {[lng: string]: ReturnQuestion}
+		game_mode?: string;
+		disabled?: boolean;
+		selected_language?: string;
+		translations?: Record<string, ReturnQuestion>;
 	}
 
 	let {
-		question,
+		options,
 		selected_answer = $bindable(),
 		game_mode,
-		timer_res,
-		circular_progress,
+		disabled,
 		selected_language,
 		translations
 	}: Props = $props();
-	let _selected_answers = $state([false, false, false, false]);
+	let selections = $state<number[]>([]);
+	let localized = $derived(
+		(selected_language ? translations?.[selected_language]?.answers : undefined) as
+			ABCDAnswerWithoutSolution[] | undefined
+	);
 
-	const selectAnswer = (i: number) => {
-		_selected_answers[i] = !_selected_answers[i];
-		selected_answer = '';
-		for (let i = 0; i < _selected_answers.length; i++) {
-			if (_selected_answers[i]) {
-				selected_answer += String(i);
-			}
-		}
-		selected_answer = selected_answer;
-		console.log(_selected_answers, selected_answer);
-	};
+	function toggle(index: number) {
+		selections = selections.includes(index)
+			? selections.filter((item) => item !== index)
+			: [...selections, index];
+		selected_answer = [...selections].sort((a, b) => a - b).join('');
+	}
 </script>
 
-<div class="w-full h-[95%]">
-	<!--
-        <div
-            class="absolute top-0 bottom-0 left-0 right-0 m-auto rounded-full h-fit w-fit border-2 border-black shadow-2xl z-50"
-        >
-            <CircularTimer
-                bind:text={timer_res}
-                bind:progress={circular_prgoress}
-                color="#ef4444"
-            />
-        </div>
-    -->
-	<div
-		class="absolute top-0 bottom-0 left-0 right-0 m-auto rounded-full h-fit w-fit border-2 border-black shadow-2xl z-40"
-	>
-		<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
-	</div>
-
-	<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
-		{#each question.answers as answer, i}
-			<button
-				class="rounded-lg h-full flex align-middle justify-center disabled:opacity-60 p-3 border-2 border-black transition-all"
-				style="background-color: {answer.color ??
-					default_colors[i]}; color: {get_foreground_color(
-					answer.color ?? default_colors[i]
-				)}"
-				onclick={() => selectAnswer(i)}
-				class:opacity-100={_selected_answers[i]}
-				class:opacity-50={!_selected_answers[i]}
+<div class="grid gap-3 sm:grid-cols-2">
+	{#each options as answer, index}
+		{@const color = answer.color || answer_palette[index % answer_palette.length]}
+		{@const label = String.fromCharCode(65 + index)}
+		<button
+			type="button"
+			class="cq-answer"
+			{disabled}
+			aria-pressed={selections.includes(index)}
+			onclick={() => toggle(index)}
+		>
+			<span
+				class="cq-answer-key"
+				style:--option-color={color}
+				style:--option-ink={get_foreground_color(color)}
 			>
-				{#if game_mode === 'kahoot'}
-					<img class="h-2/3 inline-block m-auto" alt="Icon" src={kahoot_icons[i]} />
-				{:else}
-					<p class="m-auto">{translations?.[selected_language ?? "unknown"]?.answers[i].answer ?? answer.answer}</p>
-				{/if}
-			</button>
-		{/each}
-	</div>
+				{#if game_mode === 'kahoot' && kahoot_icons[index]}
+					<img class="size-5" alt="" src={kahoot_icons[index]} />
+				{:else}{label}{/if}
+			</span>
+			<span class="grow"
+				>{game_mode === 'kahoot'
+					? `Option ${label}`
+					: (localized?.[index]?.answer ?? answer.answer)}</span
+			>
+			{#if selections.includes(index)}<span aria-hidden="true">✓</span>{/if}
+		</button>
+	{/each}
 </div>

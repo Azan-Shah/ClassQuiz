@@ -17,13 +17,14 @@ SPDX-License-Identifier: MPL-2.0
 	let { data }: Props = $props();
 </script>
 
-<div class="w-full">
+<div class="cq-workspace">
+	<h1 class="mb-5">{$t('words.results')}</h1>
 	<div class="flex justify-center w-full">
-		<div class="w-11/12 m-auto">
+		<div class="cq-card w-full overflow-auto p-4">
 			{#if data.results.length === 0}
 				<p class="text-center text-3xl mt-8">{$t('results_page.no_results_so_far')}</p>
 			{:else}
-				<table class="w-full">
+				<table class="cq-numeric w-full min-w-[32rem]">
 					<thead>
 						<tr class="border-b-2 dark:border-gray-500 text-left border-gray-300">
 							<th class="border-r dark:border-gray-500 p-1 mx-auto border-gray-300"

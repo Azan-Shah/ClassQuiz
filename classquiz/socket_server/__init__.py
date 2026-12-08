@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import random
+from collections import Counter
 from datetime import datetime
 
 import socketio
@@ -84,12 +85,36 @@ def calculate_score(z: float, t: int) -> int:
     return int(res * 1000)
 
 
-async def set_answer(game_pin: str, q_index: int, data: AnswerData) -> int:
+async def set_answer(game_pin: str, q_index: int, data: AnswerData, live_poll: bool = False) -> int:
     # Appending is atomic, so concurrent submissions can't overwrite each other
     key = f"game_session:{game_pin}:{q_index}"
-    answer_count = await redis.rpush(key, data.model_dump_json())
-    await redis.expire(key, 7200)
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.rpush(key, data.model_dump_json())
+        pipe.expire(key, 7200)
+        if live_poll:
+            pipe.hincrby(f"{key}:poll", data.answer, 1)
+            pipe.expire(f"{key}:poll", 7200)
+            pipe.incr(f"{key}:poll_revision")
+            pipe.expire(f"{key}:poll_revision", 7200)
+        result = await pipe.execute()
+
+    answer_count = result[0]
+    if live_poll:
+        option_count = result[2]
+        if result[4] != answer_count:
+            # A game that was running before an update may have answers without a tally.
+            entries = await redis.lrange(key, 0, -1)
+            option_count = sum(AnswerData.model_validate_json(item).answer == data.answer for item in entries)
+        await sio.emit(
+            "poll_response",
+            {"question_index": q_index, "answer": data.answer, "count": option_count},
+            room=f"presenter-poll:{game_pin}",
+        )
     return answer_count
+
+
+def has_live_poll(question: QuizQuestion) -> bool:
+    return question.type == QuizQuestionType.VOTING and not question.hide_results
 
 
 def question_for_players(question: QuizQuestion) -> dict:
@@ -323,6 +348,7 @@ async def register_as_admin(sid: str, data: dict):
             return
     await GameSession(admin=sid, game_id=game_id, answers=[]).save(game_pin)
     game_data = await PlayGame.get_from_redis(game_pin)
+    can_view_poll = str(game_data.game_id) == game_id
     players = [GamePlayer.model_validate_json(p) for p in await redis.smembers(f"game_session:{game_pin}:players")]
     time_left = None
     if game_data.question_show and game_data.current_question >= 0:
@@ -340,8 +366,17 @@ async def register_as_admin(sid: str, data: dict):
                 player_scores[answer.username] = int(player_scores[answer.username]) - answer.score
     player_scores = {k: int(v) for k, v in player_scores.items()}
     answer_count = None
+    poll_counts = None
     if game_data.question_show and game_data.current_question >= 0:
-        answer_count = await redis.llen(f"game_session:{game_pin}:{game_data.current_question}")
+        key = f"game_session:{game_pin}:{game_data.current_question}"
+        if can_view_poll and has_live_poll(game_data.questions[game_data.current_question]):
+            answers = await redis.lrange(key, 0, -1)
+            answer_count = len(answers)
+            options = {option.answer for option in game_data.questions[game_data.current_question].answers}
+            counts = Counter(AnswerData.model_validate_json(item).answer for item in answers)
+            poll_counts = {option: counts[option] for option in options}
+        else:
+            answer_count = await redis.llen(key)
     await sio.emit(
         "registered_as_admin",
         {
@@ -351,6 +386,7 @@ async def register_as_admin(sid: str, data: dict):
             "time_left": time_left,
             "player_scores": player_scores,
             "answer_count": answer_count,
+            "poll_counts": poll_counts,
         },
         room=sid,
     )
@@ -358,6 +394,8 @@ async def register_as_admin(sid: str, data: dict):
     await save_session(sid, sio, session)
     await sio.enter_room(sid, game_pin)
     await sio.enter_room(sid, f"admin:{d.game_pin}")
+    if can_view_poll:
+        await sio.enter_room(sid, f"presenter-poll:{game_pin}")
     await sio.emit("admin_reconnected", room=game_pin)
 
 
@@ -460,7 +498,11 @@ async def submit_answer(sid: str, data: dict):
         time_taken=abs(diff) - latency,
         score=score,
     )
-    answer_count = await set_answer(game_pin=session["game_pin"], q_index=question_index, data=answer_data)
+    question = game_data.questions[question_index]
+    live_poll = has_live_poll(question) and any(option.answer == answer_data.answer for option in question.answers)
+    answer_count = await set_answer(
+        game_pin=session["game_pin"], q_index=question_index, data=answer_data, live_poll=live_poll
+    )
     player_count = await redis.scard(f"game_session:{session['game_pin']}:players")
     await sio.emit("player_answer", {}, room=f"admin:{session['game_pin']}")
     if answer_count == player_count:

@@ -28,7 +28,7 @@ SPDX-License-Identifier: MPL-2.0
 	<a
 		{href}
 		{target}
-		class="w-full px-4 py-2 leading-5 text-black dark:text-white transition-colors duration-200 transform bg-gray-50 dark:bg-gray-700 rounded-sm text-center hover:bg-gray-300 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-gray-600"
+		class="cq-button cq-secondary w-full"
 		{onclick}
 		class:flex
 		class:block={!flex}
@@ -39,7 +39,7 @@ SPDX-License-Identifier: MPL-2.0
 {:else}
 	<button
 		{disabled}
-		class="w-full px-4 py-2 leading-5 text-black dark:text-white transition-colors duration-200 transform bg-gray-50 dark:bg-gray-700 rounded-sm text-center hover:bg-gray-300 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-gray-600"
+		class="cq-button cq-secondary w-full"
 		{onclick}
 		class:flex
 		class:justify-center={flex}

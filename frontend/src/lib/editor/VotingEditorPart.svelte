@@ -7,7 +7,7 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import { run } from 'svelte/legacy';
 
-	import type { EditorData } from '../quiz_types';
+	import type { EditorData, VotingAnswer } from '../quiz_types';
 	import { fade } from 'svelte/transition';
 	import { reach } from 'yup';
 	import { getLocalization } from '$lib/i18n';
@@ -131,7 +131,7 @@ SPDX-License-Identifier: MPL-2.0
 			in:fade={{ duration: 150 }}
 			onclick={() => {
 				data.questions[selected_question].answers = [
-					...data.questions[selected_question].answers,
+					...(data.questions[selected_question].answers as VotingAnswer[]),
 					{
 						...{
 							answer: '',

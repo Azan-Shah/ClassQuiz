@@ -188,10 +188,8 @@ SPDX-License-Identifier: MPL-2.0
 			type="button"
 			in:fade={{ duration: 150 }}
 			onclick={() => {
-				data.questions[selected_question].answers = [
-					...data.questions[selected_question].answers,
-					{ ...get_empty_answer(data.questions[selected_question].answers.length) }
-				];
+				const answers = data.questions[selected_question].answers as Answer[];
+				data.questions[selected_question].answers = [...answers, get_empty_answer(answers.length)];
 			}}
 		>
 			<span class="italic text-center">{$t('editor_page.add_an_answer')}</span>

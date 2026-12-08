@@ -41,7 +41,7 @@ SPDX-License-Identifier: MPL-2.0
 	{@const available_languages = q.meta_translations
 		? Object.keys(q.meta_translations)
 		: q.meta_translations}
-	<div class="h-full overflow-hidden">
+	<div class="cq-workspace grid min-h-dvh content-start">
 		{#if selected_question === -1}
 			<TitleScreen data={q} />
 		{:else}
@@ -62,7 +62,7 @@ SPDX-License-Identifier: MPL-2.0
 			{/key}
 		{/if}
 
-		<div class="grid grid-cols-3 h-fit px-20 mt-6 absolute bottom-0 w-full">
+		<div class="cq-card flex flex-wrap items-center justify-between gap-3 p-3 mt-5">
 			<button
 				title="Show previous question"
 				class="flex justify-start transition-all disabled:opacity-60"

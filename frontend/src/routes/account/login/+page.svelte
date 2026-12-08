@@ -83,13 +83,13 @@ SPDX-License-Identifier: MPL-2.0
 <svelte:head>
 	<title>ClassQuiz - Login</title>
 </svelte:head>
-<div class="flex items-center justify-center h-screen">
+<div class="cq-workspace flex items-center justify-center min-h-[calc(100dvh-5rem)]">
 	{#if verified}
 		<VerifiedBadge />
 	{/if}
 
 	<div
-		class="lg:w-1/3 max-w-sm mx-auto overflow-hidden bg-white rounded-lg shadow-2xl dark:bg-gray-800"
+		class="cq-card w-full max-w-md mx-auto overflow-hidden"
 	>
 		{#if step === 0}
 			<!--			<p>StartWindow</p>-->

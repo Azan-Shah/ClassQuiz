@@ -5,12 +5,12 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import { socket } from '$lib/socket';
+	import { onSocket, socket } from '$lib/socket';
 	import { getLocalization } from '$lib/i18n';
 	import { navbarVisible } from '$lib/stores.svelte.ts';
 	import SomeAdminScreen from '$lib/admin.svelte';
 	import GameNotStarted from '$lib/play/admin/game_not_started.svelte';
-	import { browser } from '$app/environment';
+	import Appearance from '$lib/components/Appearance.svelte';
 	import { onMount } from 'svelte';
 	import FinalResults from '$lib/play/admin/final_results.svelte';
 	import GrayButton from '$lib/components/buttons/gray.svelte';
@@ -31,9 +31,7 @@ SPDX-License-Identifier: MPL-2.0
 
 	interface Props {
 		// };
-		game_pin: string;
-		game_token: string
-		auto_connect: boolean
+		data: { game_pin: string; game_token: string; auto_connect: boolean };
 	}
 
 	class GameState implements IGameState {
@@ -44,6 +42,7 @@ SPDX-License-Identifier: MPL-2.0
 		public timer_res: string;
 		public question_results: any;
 		public answer_count: number;
+		public poll_counts: Record<string, number>;
 		public shown_question_now: number;
 		public final_results: Array<null> | Array<Array<PlayerAnswer>>;
 		public game_started: boolean;
@@ -63,6 +62,7 @@ SPDX-License-Identifier: MPL-2.0
 			this.game_started = $state(false);
 			this.question_results = $state(null);
 			this.answer_count = $state(0);
+			this.poll_counts = $state({});
 		}
 
 		is_game_ready_to_start(): boolean {
@@ -101,7 +101,6 @@ SPDX-License-Identifier: MPL-2.0
 	}
 
 	let { data }: Props = $props();
-	let game_mode = $state();
 	let { auto_connect, game_token } = $state(data);
 	const game_pin = data.game_pin;
 	let errorMessage = $state('');
@@ -110,38 +109,38 @@ SPDX-License-Identifier: MPL-2.0
 	let success = $state(false);
 	let dataexport_download_a = $state();
 	let warnToLeave = true;
+	let fullscreen = $state(false);
+	let presenter_stage: HTMLElement;
 	let export_token: string | undefined = $state(undefined);
 	let wakelock: undefined | WakeLockSentinel = $state();
 
 	const socket_game_controls: SocketGameControls = new SocketGameControls(socket);
 	let game_state: GameState = $state(new GameState(game_token));
 
-	const connect = async () => {
-		socket.emit('register_as_admin', {
-			game_pin: game_pin,
-			game_id: game_token
-		});
-		const res = await fetch(`/api/v1/quiz/play/check_captcha/${game_pin}`);
-		const json = await res.json();
-		game_mode = json.game_mode;
-	};
-	onMount(async () => {
-		try {
-			wakelock = await navigator.wakeLock.request();
-		} catch (_) {}
+	function connect() {
+		socket.emit('register_as_admin', { game_pin, game_id: game_token });
+		// Keep the room check alongside the existing host registration.
+		void fetch(`/api/v1/quiz/play/check_captcha/${game_pin}`).catch(() => {});
+	}
+
+	onMount(() => {
+		void navigator.wakeLock?.request().then((lock) => { wakelock = lock; }).catch(() => {});
 		if (auto_connect) {
-			connect();
+			socket.on('connect', connect);
+			if (socket.connected) connect();
 		}
-		tinykeys(window, {
-			Enter: next_action,
-			Space: next_action
-		});
+		const remove_shortcuts = tinykeys(window, { Enter: next_action, Space: next_action, ArrowRight: next_action, KeyF: toggle_fullscreen });
+		return () => {
+			socket.off('connect', connect);
+			remove_shortcuts();
+			void wakelock?.release();
+		};
 	});
-	socket.on('session_id', (d) => {
+	onSocket('session_id', (d) => {
 		const session_id = d.session_id;
 	});
 
-	socket.on(
+	onSocket(
 		'registered_as_admin',
 		(data: {
 			game_id: string;
@@ -150,6 +149,7 @@ SPDX-License-Identifier: MPL-2.0
 			time_left?: number | null;
 			player_scores?: Record<string, number>;
 			answer_count?: number | null;
+			poll_counts?: Record<string, number> | null;
 		}) => {
 			game_state.quiz_data = data['game'];
 			available_languages = data.game.meta_translations
@@ -173,30 +173,31 @@ SPDX-License-Identifier: MPL-2.0
 			if (typeof data.answer_count === 'number') {
 				game_state.answer_count = data.answer_count;
 			}
+			game_state.poll_counts = data.poll_counts ?? {};
 			success = true;
 		}
 	);
-	socket.on('player_joined', (int_data: Player) => {
+	onSocket('player_joined', (int_data: Player) => {
 		game_state.players = [...game_state.players, int_data];
 	});
-	socket.on('player_left', (data: { username: string }) => {
+	onSocket('player_left', (data: { username: string }) => {
 		game_state.players = game_state.players.filter((p) => p.username !== data.username);
 	});
-	socket.on('already_registered_as_admin', () => {
+	onSocket('already_registered_as_admin', () => {
 		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 		// @ts-ignore
 		errorMessage = $t('admin_page.already_registered_as_admin');
 	});
 
-	socket.on('start_game', (_) => {
+	onSocket('start_game', (_) => {
 		game_state.game_started = true;
 	});
 
-	socket.on('control_visibility', (data: { visible: boolean }) => {
+	onSocket('control_visibility', (data: { visible: boolean }) => {
 		game_state.control_visible = data.visible;
 	});
 
-	socket.on('export_token', (int_data: string) => {
+	onSocket('export_token', (int_data: string) => {
 		warnToLeave = false;
 		export_token = int_data;
 
@@ -205,7 +206,7 @@ SPDX-License-Identifier: MPL-2.0
 		}, 200);
 	});
 
-	socket.on('results_saved_successfully', (_) => {
+	onSocket('results_saved_successfully', (_) => {
 		results_saved = true;
 	});
 
@@ -226,14 +227,6 @@ SPDX-License-Identifier: MPL-2.0
 		socket.emit('save_quiz');
 	};
 
-	let darkMode = false;
-	if (browser) {
-		darkMode =
-			localStorage.theme === 'dark' ||
-			(!('theme' in localStorage) &&
-				window.matchMedia('(prefers-color-scheme: dark)').matches);
-	}
-
 	let bg_color = $derived(
 		game_state.quiz_data ? game_state.quiz_data.background_color : undefined
 	);
@@ -246,8 +239,20 @@ SPDX-License-Identifier: MPL-2.0
 		JSON.stringify(game_state.final_results) !== JSON.stringify([null])
 	);
 
+	async function toggle_fullscreen(event?: Event) {
+		if (event instanceof KeyboardEvent && event.target instanceof HTMLElement &&
+			event.target.closest('button, a, input, textarea, select, summary, [contenteditable]')) return;
+		if (!presenter_stage || !document.fullscreenEnabled) return;
+		try {
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await presenter_stage.requestFullscreen();
+		} catch (_) {}
+	}
+
 	// This function in called in every keyboard event in this page
-	const next_action = () => {
+	const next_action = (event: KeyboardEvent) => {
+		if (!game_state.game_started || show_final_results || (event.target instanceof HTMLElement && event.target.closest('button, a, input, textarea, select, summary, [contenteditable]'))) return;
+		event.preventDefault();
 		if (
 			game_state.is_active_question_last_question() &&
 			(game_state.is_question_results_visible() || game_state.is_active_question_slide())
@@ -271,19 +276,33 @@ SPDX-License-Identifier: MPL-2.0
 </script>
 
 <svelte:window onbeforeunload={confirmUnload} />
+<svelte:document onfullscreenchange={() => { fullscreen = document.fullscreenElement === presenter_stage; }} />
 <svelte:head>
 	<title>ClassQuiz - Host</title>
 </svelte:head>
-<div
-	class="min-h-screen min-w-full"
-	style="background-repeat: no-repeat;background-size: 100% 100%;background-image: {bg_image
-		? `url('${bg_image}')`
-		: `unset`}; background-color: {bg_color ? bg_color : 'transparent'}"
-	class:text-black={bg_color}
->
+<main class="cq-live-surface presenter" bind:this={presenter_stage}
+	style:background-image={bg_image ? `url('${bg_image}')` : undefined}
+	style:background-color={bg_color}>
+	{#if game_state.control_visible}
+		<header class="presenter-tools">
+			<span class="cq-status">ClassQuiz</span>
+			<div class="flex flex-wrap items-center gap-2">
+				{#if game_state.game_started && !show_final_results && game_state.selected_question >= 0 && !game_state.is_active_question_slide()}
+					<details class="presenter-qr">
+						<summary class="cq-button cq-secondary cq-numeric">Join code {game_pin}</summary>
+						<a href="/play?pin={game_pin}" target="_blank" rel="noopener">
+							<img src="/api/v1/utils/qr/{game_pin}" width="192" height="192" alt="Scan to join ClassQuiz" />
+						</a>
+					</details>
+				{/if}
+				<button type="button" class="cq-button cq-secondary" onclick={toggle_fullscreen}>{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+				<Appearance />
+			</div>
+		</header>
+	{/if}
 	{#if show_final_results}
 		{#if game_state.control_visible}
-			<div class="w-screen flex justify-center mt-16">
+			<div class="flex justify-center mt-4">
 				<div class="w-fit">
 					{#if export_token === undefined}
 						<GrayButton onclick={request_answer_export}
@@ -298,7 +317,7 @@ SPDX-License-Identifier: MPL-2.0
 					{/if}
 				</div>
 			</div>
-			<div class="w-screen flex justify-center mt-2">
+			<div class="flex justify-center my-3">
 				<div class="w-fit">
 					<GrayButton onclick={save_quiz} flex={true} disabled={results_saved}>
 						{#if results_saved}
@@ -336,10 +355,10 @@ SPDX-License-Identifier: MPL-2.0
 			cqc_code={page.url.searchParams.get('cqc_code')}
 			bind:selected_language {available_languages}
 		/>
-	{:else}
-		<SomeAdminScreen {game_token} {bg_color} bind:game_state bind:selected_language {available_languages} {show_final_results} />
+	{:else if !show_final_results}
+		<SomeAdminScreen {game_token} bind:game_state bind:selected_language {available_languages} {show_final_results} />
 	{/if}
-</div>
+</main>
 <a
 	onclick={request_answer_export}
 	href="#"
@@ -348,3 +367,13 @@ SPDX-License-Identifier: MPL-2.0
 	download=""
 	class="absolute size-px overflow-hidden whitespace-nowrap opacity-0">Download</a
 >
+
+
+<style>
+	.presenter { background-size: cover; background-position: center; }
+	.presenter:fullscreen { background-color: var(--cq-canvas); overflow: auto; }
+	.presenter-tools { display: flex; gap: .75rem; justify-content: space-between; align-items: center; width: min(100%, 86rem); margin: 0 auto .85rem; }
+	.presenter-qr { position: relative; }
+	.presenter-qr summary { cursor: pointer; }
+	.presenter-qr a { display: block; position: absolute; z-index: 30; inset-inline-end: 0; inset-block-start: calc(100% + .4rem); border: 1px solid var(--cq-border); border-radius: 12px; background: white; padding: .65rem; min-width: 12rem; }
+</style>

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from classquiz.config import redis
 from classquiz.db.models import AnswerData, GamePlayer, PlayGame, QuizQuestionType
-from classquiz.socket_server import calculate_score, set_answer, sio
+from classquiz.socket_server import calculate_score, has_live_poll, set_answer, sio
 from classquiz.socket_server.helpers import check_answer, has_already_answered
 from classquiz.socket_server.models import SubmitAnswerData
 
@@ -60,7 +60,9 @@ async def submit_answer_fn(data_answer: int, game_pin: str, player_id: str, now:
         time_taken=abs(diff),
         score=score,
     )
-    answer_count = await set_answer(game_pin=game_pin, q_index=game.current_question, data=answer_data)
+    answer_count = await set_answer(
+        game_pin=game_pin, q_index=game.current_question, data=answer_data, live_poll=has_live_poll(question)
+    )
     player_count = await redis.scard(f"game_session:{game_pin}:players")
     await sio.emit("player_answer", {}, room=f"admin:{game_pin}")
     if answer_count == player_count:

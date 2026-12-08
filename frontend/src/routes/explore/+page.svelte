@@ -24,7 +24,7 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - Explore</title>
 </svelte:head>
 
-<div class="grid lg:grid-cols-3 grid-cols-1">
+<div class="cq-workspace grid gap-4 lg:grid-cols-3 grid-cols-1">
 	{#each quizzes.hits as quiz}
 		<SearchCard {quiz} />
 	{/each}

@@ -11,16 +11,15 @@ SPDX-License-Identifier: MPL-2.0
 	import Footer from '$lib/footer.svelte';
 	import { signedIn } from '$lib/stores';
 	import { navbarVisible } from '$lib/stores.svelte';
-	import CommandpaletteNotice from '$lib/components/popover/commandpalettenotice.svelte';
 	// import Spinner from "$lib/Spinner.svelte";
 	import Fuse from 'fuse.js';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
 	import type { PageData } from './$types';
 	import StartGamePopup from '$lib/dashboard/start_game.svelte';
 	import Analytics from './Analytics.svelte';
 	import MediaComponent from '$lib/editor/MediaComponent.svelte';
-	import { createTippy } from 'svelte-tippy';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
 
 	interface Props {
 		// import GrayButton from "$lib/components/buttons/gray.svelte";
@@ -29,7 +28,7 @@ SPDX-License-Identifier: MPL-2.0
 
 	let { data }: Props = $props();
 	let search_term = $state('');
-	let start_game = $state(null);
+	let start_game = $state<string | null>(null);
 	let download_id: string | null = $state(null);
 	signedIn.set(true);
 	navbarVisible.visible = true;
@@ -38,16 +37,11 @@ SPDX-License-Identifier: MPL-2.0
 	let items_to_show = $state([]);
 	let all_items: Array<any> = $state();
 	let fuse;
-	const tippy = createTippy({
-		arrow: true,
-		animation: 'perspective-subtle',
-		placement: 'bottom'
-	});
-
 	let id_to_position_map = {};
 
-	const getData = async (): Promise<{ items: Array<QuizData>; fuse: Fuse<any> }> => {
-		const items: any[] = [];
+	type DashboardItem = QuizData & { id: string; type: 'quiz' | 'quiztivity' };
+	const getData = async (): Promise<{ items: DashboardItem[]; fuse: Fuse<DashboardItem> }> => {
+		const items: DashboardItem[] = [];
 
 		for (const q of data.quizzes) items.push({ ...q, type: 'quiz' });
 		for (const q of data.quiztivities) items.push({ ...q, type: 'quiztivity' });
@@ -75,6 +69,13 @@ SPDX-License-Identifier: MPL-2.0
 		all_items = items;
 		items_to_show = items;
 		fuse = f;
+		const launch_id = page.url.searchParams.get('present');
+		if (launch_id && items.some((item) => item.id === launch_id && item.type === 'quiz')) {
+			start_game = launch_id;
+			const clean_url = new URL(page.url);
+			clean_url.searchParams.delete('present');
+			replaceState(clean_url, page.state);
+		}
 
 		// fill id_to_position_map
 		id_to_position_map = {};
@@ -100,7 +101,7 @@ SPDX-License-Identifier: MPL-2.0
 		}
 		window.location.reload();
 	};
-	let create_button_clicked = $state(false);
+	
 
 	let analytics_quiz_selected: undefined | QuizData = $state(undefined);
 </script>
@@ -109,8 +110,8 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - Dashboard</title>
 </svelte:head>
 <Analytics bind:quiz={analytics_quiz_selected} />
-<CommandpaletteNotice />
-<div class="min-h-screen flex flex-col">
+<main class="cq-workspace min-h-screen flex flex-col">
+	<h1 class="mb-5">{$t('words.dashboard')}</h1>
 	{#if !all_items}
 		<svg class="h-8 w-8 animate-spin mx-auto my-20" viewBox="3 3 18 18">
 			<path
@@ -124,45 +125,23 @@ SPDX-License-Identifier: MPL-2.0
 		</svg>
 	{:else}
 		<div class="flex flex-col w-full mx-auto">
-			<!--		<button
-                    class='px-4 py-2 font-medium tracking-wide text-gray-500 whitespace-nowrap dark:text-gray-400 capitalize transition-colors dark:bg-gray-700 duration-200 transform bg-[#B07156] rounded-md hover:bg-green-600 focus:outline-hidden focus:ring focus:ring-blue-300 focus:ring-opacity-80'>
-                    Primary
-                </button>-->
-			<div class="w-full grid lg:grid-cols-4 gap-2 grid-cols-2 px-4">
-				<!-- {#if create_button_clicked}
-					<div
-						class="flex gap-2"
-						transition:fly|global={{ y: 10 }}
-						use:tippy={{ content: 'Unsure? Choose "Quiz".' }}
-					>
-						<BrownButton href="/create">{$t('words.quiz')}</BrownButton>
-						<BrownButton href="/quiztivity/create">{$t('words.quiztivity')}</BrownButton
-						>
-					</div>
-				{:else}
-					<BrownButton
-						onclick={() => {
-							create_button_clicked = true;
-						}}>{$t('words.create')}</BrownButton
-					>
-				{/if} -->
-				<BrownButton href="/create">{$t('dashboard.create_quiz')}</BrownButton>
-				<BrownButton href="/import">{$t('words.import')}</BrownButton>
-				<BrownButton href="/results">{$t('words.results')}</BrownButton>
-				<div class="flex gap-2">
-					<BrownButton href="/edit/files">{$t('words.files_library')}</BrownButton>
-					<BrownButton href="/account/settings">
-						{$t('words.settings')}
-					</BrownButton>
+			<div class="cq-card p-3 flex flex-wrap gap-3 dashboard-actions">
+				<a class="cq-button cq-primary" href="/create">{$t('dashboard.create_quiz')}</a>
+				<a class="cq-button cq-secondary" href="/quiztivity/create">{$t('words.quiztivity')}</a>
+				<a class="cq-button cq-secondary" href="/import">{$t('words.import')}</a>
+				<a class="cq-button cq-secondary" href="/results">{$t('words.results')}</a>
+				<div class="flex flex-wrap gap-2">
+					<a class="cq-button cq-secondary" href="/edit/files">{$t('words.files_library')}</a>
+					<a class="cq-button cq-secondary" href="/account/settings">{$t('words.settings')}</a>
 				</div>
 			</div>
 			{#if all_items.length !== 0}
-				<div class="flex justify-center pt-4 w-full">
+				<div class="pt-4 w-full">
 					<div>
 						<div>
 							<input
 								bind:value={search_term}
-								class="p-2 rounded-lg outline-hidden text-center w-96 dark:bg-gray-700"
+								aria-label="Search your quizzes" class="cq-input w-full sm:w-80"
 								placeholder={$t('dashboard.search_for_own_quizzes')}
 							/>
 							<button
@@ -190,12 +169,12 @@ SPDX-License-Identifier: MPL-2.0
 						</div>
 					</div>
 				</div>
-				<div class="flex flex-col gap-4 mt-4 px-2">
+				<div class="flex flex-col gap-3 mt-4">
 					{#each items_to_show as quiz}
 						<div
-							class="grid grid-cols-2 lg:grid-cols-3 w-full rounded-sm border-[#B07156] border-2 p-2 h-[20vh] overflow-hidden max-h-[20vh]"
+							class="cq-card dashboard-row"
 						>
-							<div class="hidden lg:flex w-auto h-full items-center relative">
+							<div class="hidden lg:flex min-h-16 items-center relative">
 								{#if quiz.cover_image}
 									<MediaComponent
 										src={quiz.cover_image}
@@ -203,185 +182,29 @@ SPDX-License-Identifier: MPL-2.0
 									/>
 								{/if}
 							</div>
-							<div class="my-auto mx-auto max-h-full overflow-hidden">
-								<p class="text-xl text-center">{@html quiz.title}</p>
-								<p class="text-sm text-center text-clip overflow-hidden">
+							<div class="min-w-0 overflow-hidden">
+								<p class="text-lg font-bold break-words">{@html quiz.title}</p>
+								<p class="text-sm cq-muted line-clamp-2">
 									{@html quiz.description ?? ''}
 								</p>
 							</div>
-							<div
-								class="grid grid-rows-2 ms-auto gap-2 w-fit self-end my-auto"
-								class:grid-cols-3={quiz.type === 'quiz'}
-								class:grid-cols-2={quiz.type !== 'quiztivity'}
-							>
-								<BrownButton
-									flex={true}
-									disabled={!quiz.public}
-									href="/view/{quiz.id}"
-								>
-									<!-- heroicons/legacy-outline/Eye -->
-									<svg
-										class="w-5 h-5"
-										aria-hidden="true"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-										/>
-										<path
-											d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-										/>
-									</svg>
-								</BrownButton>
-								<BrownButton
-									flex={true}
-									onclick={() => (analytics_quiz_selected = quiz)}
-								>
-									<!-- heroicons/legacy-outline/ChartBar -->
-									<svg
-										class="w-5 h-5"
-										aria-hidden="true"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-										/>
-									</svg>
-								</BrownButton>
-								<BrownButton
-									href={quiz.type === 'quiz'
-										? `/edit?quiz_id=${quiz.id}`
-										: `/quiztivity/edit?id=${quiz.id}`}
-									flex={true}
-								>
-									<!-- heroicons/legacy-outline/Pencil -->
-									<svg
-										class="w-5 h-5"
-										aria-hidden="true"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-										/>
-									</svg>
-								</BrownButton>
+							<div class="flex flex-wrap gap-2">
+								<a class="cq-button cq-secondary" href={quiz.type === 'quiz'
+									? `/edit?quiz_id=${quiz.id}` : `/quiztivity/edit?id=${quiz.id}`}>Edit</a>
 								{#if quiz.type === 'quiz'}
-									<BrownButton
-										onclick={() => {
-											start_game = quiz.id;
-										}}
-										flex={true}
-									>
-										<!-- heroicons/legacy-outline/Play -->
-										<svg
-											class="w-5 h-5"
-											aria-hidden="true"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"
-											viewBox="0 0 24 24"
-											xmlns="http://www.w3.org/2000/svg"
-										>
-											<path
-												d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-											/>
-											<path
-												d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-											/>
-										</svg>
-									</BrownButton>
+									<button class="cq-button cq-primary" type="button" onclick={() => { start_game = quiz.id; }}>Present</button>
 								{:else}
-									<BrownButton href="/quiztivity/play?id={quiz.id}" flex={true}>
-										<!-- heroicons/legacy-outline/Play -->
-										<svg
-											class="w-5 h-5"
-											aria-hidden="true"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"
-											viewBox="0 0 24 24"
-											xmlns="http://www.w3.org/2000/svg"
-										>
-											<path
-												d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-											/>
-											<path
-												d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-											/>
-										</svg>
-									</BrownButton>
+									<a class="cq-button cq-primary" href="/quiztivity/play?id={quiz.id}">{$t('words.play')}</a>
 								{/if}
-
-								<BrownButton
-									onclick={() => {
-										deleteQuiz(quiz.id, quiz.type);
-									}}
-									flex={true}
-								>
-									<!-- heroicons/trash -->
-									<svg
-										class="w-5 h-5"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-										/>
-									</svg>
-								</BrownButton>
-								<BrownButton
-									onclick={() => (download_id = quiz.id)}
-									flex={true}
-									disabled={quiz.type !== 'quiz'}
-									><!-- heroicons/download -->
-									<svg
-										class="w-5 h-5"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-										/>
-									</svg>
-								</BrownButton>
+								<details class="row-actions">
+									<summary class="cq-button cq-secondary">More</summary>
+									<div class="cq-card">
+										{#if quiz.public}<a class="cq-button cq-secondary" href="/view/{quiz.id}">View public quiz</a>{/if}
+										<button class="cq-button cq-secondary" type="button" onclick={() => { analytics_quiz_selected = quiz; }}>Analytics</button>
+										{#if quiz.type === 'quiz'}<button class="cq-button cq-secondary" type="button" onclick={() => { download_id = quiz.id; }}>Download</button>{/if}
+										<button class="cq-button cq-secondary" type="button" style:color="var(--cq-danger)" onclick={() => deleteQuiz(quiz.id, quiz.type)}>Delete</button>
+									</div>
+								</details>
 							</div>
 						</div>
 					{/each}
@@ -393,9 +216,19 @@ SPDX-License-Identifier: MPL-2.0
 			{/if}
 		</div>
 	{/if}
-</div>
+</main>
 <Footer />
 {#if start_game !== null}
 	<StartGamePopup bind:quiz_id={start_game} />
 {/if}
 <DownloadQuiz bind:quiz_id={download_id} />
+
+
+<style>
+	.row-actions { position: relative; }
+	.row-actions summary { cursor: pointer; }
+	.row-actions div { display: grid; padding: .3rem; gap: .3rem; position: absolute; inset-inline-end: 0; z-index: 5; min-width: max-content; box-shadow: var(--cq-shadow); }
+	.dashboard-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: center; padding: 1rem; }
+	@media (min-width: 64rem) { .dashboard-row { grid-template-columns: 7rem minmax(0, 1fr) auto; } }
+	@media (max-width: 36rem) { .dashboard-row { grid-template-columns: minmax(0, 1fr); } }
+</style>

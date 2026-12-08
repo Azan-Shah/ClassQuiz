@@ -14,9 +14,9 @@ SPDX-License-Identifier: MPL-2.0
 	let { title, description, cover_image }: Props = $props();
 </script>
 
-<div class="flex flex-col justify-center w-screen h-screen">
-	<h1 class="text-7xl text-center">{@html title}</h1>
-	<p class="text-3xl pt-8 text-center">{@html description}</p>
+<section class="cq-slide text-center grid justify-items-center gap-5">
+	<h1 class="cq-slide-title">{@html title}</h1>
+	<p class="cq-muted text-lg">{@html description}</p>
 	{#if cover_image}
 		<div class="flex justify-center align-middle items-center">
 			<div class="h-[30vh] m-auto w-auto mt-12">
@@ -28,4 +28,5 @@ SPDX-License-Identifier: MPL-2.0
 			</div>
 		</div>
 	{/if}
-</div>
+	<p class="cq-status" role="status">Waiting for the presenter</p>
+</section>

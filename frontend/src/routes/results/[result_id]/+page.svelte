@@ -33,8 +33,8 @@ SPDX-License-Identifier: MPL-2.0
 	let selected_tab: SelectedTab = $state(SelectedTab.Overview);
 </script>
 
-<div class="w-full">
-	<div class="flex flex-row w-full justify-around border-b-2 border-gray-500 mb-4">
+<div class="cq-workspace">
+	<div class="cq-card flex flex-wrap gap-3 w-full p-3 mb-4">
 		<div
 			class="w-full py-2 flex transition-all hover:opacity-100"
 			class:text-lg={selected_tab === SelectedTab.Overview}

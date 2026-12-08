@@ -5,29 +5,33 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { ReturnQuestion } from '$lib/quiz_types';
-	import { QuizQuestionType } from '$lib/quiz_types';
-	import { socket } from '$lib/socket';
-	import Spinner from '../Spinner.svelte';
-	import { getLocalization } from '$lib/i18n';
-	import { kahoot_icons } from './kahoot_mode_assets/kahoot_icons';
-	import CircularTimer from '$lib/play/circular_progress.svelte';
+	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
-	import BrownButton from '$lib/components/buttons/brown.svelte';
-	import { get_foreground_color } from '../helpers';
+	import { getLocalization } from '$lib/i18n';
+	import { socket } from '$lib/socket';
+	import Spinner from '$lib/Spinner.svelte';
+	import {
+		QuizQuestionType,
+		type ReturnQuestion,
+		type ABCDAnswerWithoutSolution,
+		type OrderQuizAnswer,
+		type RangeQuizAnswerWithoutSolution
+	} from '$lib/quiz_types';
+	import { get_foreground_color } from '$lib/helpers';
+	import { kahoot_icons } from './kahoot_mode_assets/kahoot_icons';
 	import MediaComponent from '$lib/editor/MediaComponent.svelte';
-
-	const { t } = getLocalization();
+	import CheckOptions from './questions/check.svelte';
+	import { answer_palette } from './answer-palette';
 
 	interface Props {
 		question: ReturnQuestion;
-		game_mode: any;
+		game_mode: string | undefined;
 		question_index: string | number;
-		solution: any;
-		/** Remaining answer time in seconds when the question was replayed to a (re-)joined player */
+		solution: unknown;
 		time_left?: number;
 		selected_language?: string;
-		translations?: { [lng: string]: ReturnQuestion };
+		default_language?: string;
+		translations?: Record<string, ReturnQuestion>;
 	}
 
 	let {
@@ -40,358 +44,272 @@ SPDX-License-Identifier: MPL-2.0
 		translations
 	}: Props = $props();
 
-	if (question.type === undefined) {
-		question.type = QuizQuestionType.ABCD;
-	} else {
-		question.type = QuizQuestionType[question.type];
-	}
-
-	let timer_res = $state(String(time_left ?? question.time));
-	let selected_answer: string | undefined = $state();
-
-	// Stop the timer if the question is answered
-	const timer = (time: string | number) => {
-		let seconds = Number(time);
-		let timer_interval = setInterval(() => {
-			if (timer_res === '0') {
-				clearInterval(timer_interval);
-				return;
-			} else {
-				seconds--;
-			}
-
-			timer_res = seconds.toString();
-		}, 1000);
-	};
-	socket.on('everyone_answered', (_) => {
-		timer_res = '0';
-	});
-
-	timer(String(time_left ?? question.time));
-
-	$effect(() => {
-		if (solution !== undefined) {
-			timer_res = '0';
-		}
-	});
-
-	const selectAnswer = (answer: string) => {
-		selected_answer = answer;
-		socket.emit('submit_answer', {
-			question_index: question_index,
-			answer: answer
-		});
-	};
-	const select_answer_text = (answer: string) => {
-		selected_answer = answer;
-		socket.emit('submit_answer', {
-			question_index: question_index,
-			answer: answer,
-			complex_answer: selected_language
-		});
-	};
-
-	const select_complex_answer = (data) => {
-		selected_answer = 'a';
-		const new_array = [];
-		for (let i = 0; i < data.length; i++) {
-			new_array.push({ answer: data[i].answer });
-		}
-		socket.emit('submit_answer', {
-			question_index: question_index,
-			answer: 'a',
-			complex_answer: new_array
-		});
-	};
-
+	const { t } = getLocalization();
+	const mode = question.type ?? QuizQuestionType.ABCD;
+	const total_seconds = Number(question.time);
+	let timer_res = $state(Number(time_left ?? total_seconds));
+	let submitted = $state(false);
+	let active_answer = $state<string>();
+	let checked = $state<string>();
 	let text_input = $state('');
+	let error = $state('');
+	let reduce_motion = $state(false);
+	const bounds = question.answers as RangeQuizAnswerWithoutSolution;
+	let slider_value = $state([
+		mode === QuizQuestionType.RANGE ? Math.floor((bounds.max - bounds.min) / 2) + bounds.min : 0
+	]);
+	let ordered = $state(
+		mode === QuizQuestionType.ORDER
+			? (question.answers as OrderQuizAnswer[]).map((answer, index) => ({
+					...answer,
+					id: index
+				}))
+			: []
+	);
+	let translated = $derived(selected_language ? translations?.[selected_language] : undefined);
+	let options = $derived(question.answers as ABCDAnswerWithoutSolution[]);
+	let choice_mode = $derived(mode === QuizQuestionType.ABCD || mode === QuizQuestionType.VOTING);
+	let showing_prompt = $derived(
+		game_mode !== 'kahoot' || !(choice_mode || mode === QuizQuestionType.CHECK)
+	);
+	let timer_progress = $derived(
+		total_seconds > 0 ? Math.min(100, Math.max(0, (timer_res / total_seconds) * 100)) : 0
+	);
 
-	let slider_value = $state([0]);
-	if (question.type === QuizQuestionType.RANGE) {
-		slider_value[0] = (question.answers.max - question.answers.min) / 2 + question.answers.min;
-	}
-	const set_answer_if_not_set_range = (time) => {
-		if (question.type !== QuizQuestionType.RANGE) {
-			return;
-		}
-		if (selected_answer === undefined && time === '0') {
-			selected_answer = `${slider_value[0]}`;
-			selectAnswer(selected_answer);
-		}
-	};
+	onMount(() => {
+		const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+		reduce_motion = motion.matches;
+		const update_motion = () => {
+			reduce_motion = motion.matches;
+		};
+		motion.addEventListener('change', update_motion);
+		const stop = () => {
+			timer_res = 0;
+		};
+		const inactive = () => {
+			error = 'This question is closed.';
+			stop();
+		};
+		socket.on('everyone_answered', stop);
+		socket.on('question_not_active', inactive);
+		const ends_at = Date.now() + Math.max(timer_res, 0) * 1000;
+		const interval = setInterval(() => {
+			if (timer_res > 0) timer_res = Math.max(0, Math.ceil((ends_at - Date.now()) / 1000));
+		}, 250);
+		return () => {
+			clearInterval(interval);
+			motion.removeEventListener('change', update_motion);
+			socket.off('everyone_answered', stop);
+			socket.off('question_not_active', inactive);
+		};
+	});
 
-	if (question.type === QuizQuestionType.ORDER) {
-		for (let i = 0; i < question.answers.length; i++) {
-			question.answers[i] = { ...question.answers[i], id: i };
-		}
-	}
-
-	const swapArrayElements = (arr, a: number, b: number) => {
-		let _arr = [...arr];
-		let temp = _arr[a];
-		_arr[a] = _arr[b];
-		_arr[b] = temp;
-		return _arr;
-	};
 	$effect(() => {
-		set_answer_if_not_set_range(timer_res);
+		if (solution !== undefined) timer_res = 0;
 	});
-	let circular_progress = $derived.by(() => {
-		try {
-			return 1 - ((100 / question.time) * parseInt(timer_res)) / 100;
-		} catch {
-			return 0;
+
+	$effect(() => {
+		if (mode === QuizQuestionType.RANGE && timer_res === 0 && !submitted && !error) {
+			submit(String(slider_value[0]));
 		}
 	});
 
-	const get_div_height = (): string => {
-		if (game_mode === 'normal') {
-			if (question.image) {
-				return '66.666667';
-			} else {
-				return '83.333333';
-			}
-		} else {
-			return '100';
-		}
-	};
-	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
+	function submit(answer: string, complex_answer?: string | { answer: string }[]) {
+		if (submitted) return;
+		submitted = true;
+		active_answer = answer;
+		socket.emit('submit_answer', {
+			question_index,
+			answer,
+			...(complex_answer === undefined ? {} : { complex_answer })
+		});
+	}
+
+	function move_option(from: number, to: number) {
+		const items = [...ordered];
+		[items[from], items[to]] = [items[to], items[from]];
+		ordered = items;
+	}
 </script>
 
-<div class="h-screen w-screen">
-	{#if game_mode === 'normal'}
-		<div
-			class="flex flex-col justify-start relative"
-			class:mt-10={[QuizQuestionType.RANGE, QuizQuestionType.ORDER, QuizQuestionType.TEXT]}
-			style="height: {question.image ? '33.333333' : '16.666667'}%"
-		>
-			<h1
-				class="lg:text-2xl text-lg text-center text-black dark:text-white mt-2 break-normal mb-2"
+<section class="cq-slide participant-question" aria-labelledby="question-heading">
+	<div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+		<span class="cq-status">Question {Number(question_index) + 1}</span>
+		<div class="flex flex-wrap items-center gap-2">
+			{#if question.score_multiplier && question.score_multiplier !== 1}
+				<span class="cq-status">×{question.score_multiplier} points</span>
+			{/if}
+			<span class="cq-status" aria-label={`${timer_res} seconds remaining`}>{timer_res}s</span
 			>
-				{@html translations?.[selected_language ?? 'unknown']?.question ??
-					question.question}
-			</h1>
-			{#if question.score_multiplier !== 1 && question.score_multiplier}
-				<div
-					class="flex rounded-full absolute right-8 top-2 bg-yellow-400 text-black text-2xl font-bold opacity-80 w-16 h-16 border-2 border-black"
-				>
-					<span class="m-auto">x{question.score_multiplier}</span>
-				</div>
-			{/if}
-			{#if question.image !== null && game_mode !== 'kahoot'}
-				<div class="max-h-full">
-					<MediaComponent
-						src={question.image}
-						css_classes="object-cover mx-auto mb-8 max-h-[90%]"
-					/>
-				</div>
-			{/if}
 		</div>
+	</div>
+	<div class="cq-progress mb-6" aria-hidden="true">
+		<span style:width={`${timer_progress}%`}></span>
+	</div>
+	<h1 id="question-heading" class="cq-slide-title">
+		{#if showing_prompt}
+			{@html translated?.question ?? question.question}
+		{:else}
+			Choose your answer
+		{/if}
+	</h1>
+	{#if showing_prompt && question.image}
+		<MediaComponent
+			src={question.image}
+			css_classes="max-h-[30dvh] object-contain rounded-lg mt-4"
+		/>
 	{/if}
-	{#if timer_res !== '0'}
-		{#if question.type === QuizQuestionType.ABCD || question.type === QuizQuestionType.VOTING}
-			<div class="w-full relative h-full" style="height: {get_div_height()}%">
-				<div
-					class="absolute top-0 bottom-0 left-0 right-0 m-auto rounded-full h-fit w-fit border-2 border-black shadow-2xl z-40"
-				>
-					<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
-				</div>
+	{#if error}
+		<p class="cq-status mt-5" role="alert">{error}</p>
+	{:else if submitted}
+		<p class="cq-status mt-5" style:color="var(--cq-success)" role="status">Answer submitted</p>
+	{:else if timer_res === 0}
+		<p class="cq-status mt-5" role="status">Time is up</p>
+	{/if}
 
-				<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
-					{#each question.answers as answer, i}
+	{#if timer_res > 0 || submitted}
+		<div class="mt-6 grid gap-3">
+			{#if choice_mode}
+				<div class="grid gap-3 sm:grid-cols-2">
+					{#each options as answer, index}
+						{@const color =
+							answer.color || answer_palette[index % answer_palette.length]}
+						{@const label = String.fromCharCode(65 + index)}
 						<button
-							class="rounded-lg h-full flex align-middle justify-center disabled:opacity-60 p-3 border-2 border-black shadow-2xl"
-							style="background-color: {answer.color ??
-								default_colors[i]}; color: {get_foreground_color(
-								answer.color ?? default_colors[i]
-							)}"
-							disabled={selected_answer !== undefined}
-							onclick={() => selectAnswer(answer.answer)}
+							class="cq-answer"
+							type="button"
+							disabled={submitted || timer_res === 0}
+							aria-pressed={submitted && active_answer === answer.answer}
+							onclick={() => submit(answer.answer)}
 						>
-							{#if game_mode === 'kahoot'}
-								<img
-									class="h-2/3 inline-block m-auto"
-									alt="Icon"
-									src={kahoot_icons[i]}
-								/>
-							{:else}
-								<p class="m-auto">
-									{translations?.[selected_language ?? 'unknown']?.answers[i]
-										.answer ?? answer.answer}
-								</p>
-							{/if}
+							<span
+								class="cq-answer-key"
+								style:--option-color={color}
+								style:--option-ink={get_foreground_color(color)}
+							>
+								{#if game_mode === 'kahoot' && kahoot_icons[index]}
+									<img class="size-5" alt="" src={kahoot_icons[index]} />
+								{:else}{label}{/if}
+							</span>
+							<span
+								>{game_mode === 'kahoot'
+									? `Option ${label}`
+									: ((
+											translated?.answers as
+												ABCDAnswerWithoutSolution[] | undefined
+										)?.[index]?.answer ?? answer.answer)}</span
+							>
 						</button>
 					{/each}
 				</div>
-			</div>
-		{:else if question.type === QuizQuestionType.RANGE}
-			<span
-				class="fixed top-0 bg-red-500 h-8 transition-all"
-				style="width: {(100 / parseInt(question.time)) * parseInt(timer_res)}vw"
-			></span>
-			{#await import('svelte-range-slider-pips')}
-				<Spinner />
-			{:then c}
-				<div class:pointer-events-none={selected_answer !== undefined} class="mt-24">
-					<c.default
-						bind:values={slider_value}
-						bind:min={question.answers.min}
-						bind:max={question.answers.max}
-						id="pips-slider"
-						pips
-						float
-						all="label"
-					/>
-				</div>
-				<div class="flex justify-center">
-					<div class="w-1/2">
-						<BrownButton onclick={() => selectAnswer(slider_value[0])}
-							>{$t('words.submit')}
-						</BrownButton>
-					</div>
-				</div>
-			{/await}
-		{:else if question.type === QuizQuestionType.TEXT}
-			<div>
-				<span
-					class="fixed top-0 bg-red-500 h-8 transition-all"
-					style="width: {(100 / parseInt(question.time)) * parseInt(timer_res)}vw"
-				></span>
-				<div class="flex justify-center mt-10">
-					<p class="text-black dark:text-white">Enter your answer</p>
-				</div>
-				<div class="flex justify-center m-2">
-					<input
-						type="text"
-						bind:value={text_input}
-						disabled={selected_answer !== undefined}
-						class="bg-gray-50 focus:ring text-gray-900 rounded-lg focus:ring-blue-500 block w-full p-2 dark:bg-gray-700 dark:text-white dark:focus:ring-blue-500 outline-hidden transition text-center disabled:opacity-50 disabled:cursor-not-allowed"
-					/>
-				</div>
-
-				<div class="flex justify-center mt-2">
-					<div class="w-1/3">
-						<BrownButton
-							type="button"
-							disabled={!text_input || text_input.length === 0}
-							onclick={() => {
-								select_answer_text(text_input);
-							}}
-						>
-							{$t('words.submit')}
-						</BrownButton>
-					</div>
-				</div>
-			</div>
-		{:else if question.type === QuizQuestionType.ORDER}
-			<!--			{#if solution === undefined}
-                            <Spinner />
-                        {:else}-->
-			<span
-				class="fixed top-0 bg-red-500 h-8 transition-all"
-				style="width: {(100 / parseInt(question.time)) * parseInt(timer_res)}vw"
-			></span>
-			<div class="flex flex-col w-full h-full gap-4 px-4 py-6 mt-10">
-				{#each question.answers as answer, i (answer.id)}
-					<div
-						class="w-full h-fit flex-row rounded-lg p-2 align-middle"
-						animate:flip={{ duration: 100 }}
-						style="background-color: {answer.color ?? '#b07156'}"
-					>
-						<button
-							onclick={() => {
-								question.answers = swapArrayElements(question.answers, i, i - 1);
-							}}
-							class="disabled:opacity-50 shadow-lg bg-black/30 w-full flex justify-center rounded-lg p-2 hover:bg-black/20 transition"
-							type="button"
-							aria-label="Move item up"
-							disabled={i === 0 || Boolean(selected_answer)}
-						>
-							<svg
-								class="w-8 h-8"
-								stroke-width="2"
-								viewBox="0 0 24 24"
-								fill="none"
-								xmlns="http://www.w3.org/2000/svg"
-								color="currentColor"
-							>
-								<path
-									d="M12 22a2 2 0 110-4 2 2 0 010 4zM12 15V2m0 0l3 3m-3-3L9 5"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								/>
-							</svg>
-						</button>
-						<p class="w-full text-center p-2 text-2xl">
-							{translations?.[selected_language ?? 'unknown']?.answers[i].answer ??
-								answer.answer}
-						</p>
-
-						<button
-							onclick={() => {
-								question.answers = swapArrayElements(question.answers, i, i + 1);
-							}}
-							class="disabled:opacity-50 shadow-lg bg-black/30 w-full flex justify-center rounded-lg p-2 hover:bg-black/20 transition"
-							type="button"
-							aria-label="Move item down"
-							disabled={i === question.answers.length - 1 || Boolean(selected_answer)}
-						>
-							<svg
-								class="w-8 h-8"
-								stroke-width="2"
-								viewBox="0 0 24 24"
-								fill="none"
-								xmlns="http://www.w3.org/2000/svg"
-								color="currentColor"
-							>
-								<path
-									d="M12 6a2 2 0 110-4 2 2 0 010 4zM12 9v13m0 0l3-3m-3 3l-3-3"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								/>
-							</svg>
-						</button>
-					</div>
-				{/each}
-				<div class="w-full mt-2">
-					<BrownButton
-						type="button"
-						disabled={Boolean(selected_answer)}
-						onclick={() => {
-							select_complex_answer(question.answers);
-						}}>{$t('words.submit')}</BrownButton
-					>
-				</div>
-			</div>
-			<!--{/if}-->
-		{:else if question.type === QuizQuestionType.CHECK}
-			{#await import('./questions/check.svelte')}
-				<Spinner />
-			{:then c}
-				<c.default
-					{question}
-					bind:selected_answer
+			{:else if mode === QuizQuestionType.CHECK}
+				<CheckOptions
+					{options}
 					{game_mode}
-					{timer_res}
-					{circular_progress}
 					{selected_language}
 					{translations}
+					bind:selected_answer={checked}
+					disabled={submitted || timer_res === 0}
 				/>
-				<div class="flex justify-center h-[5%]">
-					<div class="w-1/2">
-						<BrownButton
-							type="button"
-							disabled={selected_answer === undefined}
-							onclick={() => selectAnswer(selected_answer)}
-							>{$t('words.submit')}
-						</BrownButton>
+				<button
+					class="cq-button cq-primary sm:justify-self-start"
+					type="button"
+					disabled={!checked || submitted || timer_res === 0}
+					onclick={() => checked && submit(checked)}>{$t('words.submit')}</button
+				>
+			{:else if mode === QuizQuestionType.TEXT}
+				<form
+					class="grid gap-3"
+					onsubmit={(event) => {
+						event.preventDefault();
+						if (text_input) submit(text_input, selected_language);
+					}}
+				>
+					<label for="participant-answer" class="font-semibold">Your answer</label>
+					<input
+						class="cq-input"
+						id="participant-answer"
+						type="text"
+						bind:value={text_input}
+						disabled={submitted || timer_res === 0}
+					/>
+					<button
+						class="cq-button cq-primary sm:justify-self-start"
+						disabled={!text_input || submitted || timer_res === 0}
+						>{$t('words.submit')}</button
+					>
+				</form>
+			{:else if mode === QuizQuestionType.RANGE}
+				{#await import('svelte-range-slider-pips')}
+					<Spinner my_20={false} />
+				{:then Slider}
+					<p class="cq-muted cq-numeric font-semibold">
+						Selected value {slider_value[0]}
+					</p>
+					<div inert={submitted || timer_res === 0} class="px-3 py-4">
+						<Slider.default
+							bind:values={slider_value}
+							min={bounds.min}
+							max={bounds.max}
+							id="pips-slider"
+							pips
+							float
+							all="label"
+						/>
 					</div>
+					<button
+						class="cq-button cq-primary sm:justify-self-start"
+						type="button"
+						disabled={submitted || timer_res === 0}
+						onclick={() => submit(String(slider_value[0]))}>{$t('words.submit')}</button
+					>
+				{/await}
+			{:else if mode === QuizQuestionType.ORDER}
+				<div class="grid gap-2">
+					{#each ordered as answer, index (answer.id)}
+						<div class="cq-answer" animate:flip={{ duration: reduce_motion ? 0 : 160 }}>
+							<span class="cq-answer-key">{index + 1}</span>
+							<span class="grow"
+								>{(translated?.answers as OrderQuizAnswer[] | undefined)?.[
+									answer.id
+								]?.answer ?? answer.answer}</span
+							>
+							<div class="flex gap-1">
+								<button
+									type="button"
+									class="cq-button cq-secondary"
+									aria-label="Move item up"
+									disabled={index === 0 || submitted}
+									onclick={() => move_option(index, index - 1)}>↑</button
+								>
+								<button
+									type="button"
+									class="cq-button cq-secondary"
+									aria-label="Move item down"
+									disabled={index === ordered.length - 1 || submitted}
+									onclick={() => move_option(index, index + 1)}>↓</button
+								>
+							</div>
+						</div>
+					{/each}
 				</div>
-			{/await}
-		{/if}
+				<button
+					class="cq-button cq-primary sm:justify-self-start"
+					type="button"
+					disabled={submitted || timer_res === 0}
+					onclick={() =>
+						submit(
+							'a',
+							ordered.map(({ answer }) => ({ answer }))
+						)}>{$t('words.submit')}</button
+				>
+			{/if}
+		</div>
 	{/if}
-</div>
+</section>
+
+<style>
+	.participant-question {
+		max-width: 52rem;
+	}
+</style>

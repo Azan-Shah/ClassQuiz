@@ -5,81 +5,74 @@ SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	import type { Question } from '$lib/quiz_types';
-	import { QuizQuestionType } from '$lib/quiz_types';
+	import { QuizQuestionType, type Answer, type Question } from '$lib/quiz_types';
+	import { answer_palette } from '$lib/play/answer-palette';
 
 	interface Props {
-		data: any;
 		question: Question;
+		data?: { answer: string }[];
+		counts?: Record<string, number>;
+		localized?: Question;
 		selected_language?: string;
-		translations?: { [lng: string]: Question };
+		translations?: Record<string, Question>;
 	}
 
-	let { data, question, selected_language, translations }: Props = $props();
-
-	let quiz_answers = [];
-	let quiz_colors = [];
-	let answer_correct: boolean[] = [];
-
-	for (const i of question.answers) {
-		quiz_answers.push(i.answer);
-		quiz_colors.push(i.color);
-		answer_correct.push(i.right);
-	}
-
-	let sorted_data = $state({});
-	for (const i of quiz_answers) {
-		sorted_data[i] = 0;
-	}
-	for (const i of data) {
-		sorted_data[i.answer] += 1;
-	}
-
-	$inspect(translations, selected_language)
+	let { question, data, counts, localized, selected_language, translations }: Props = $props();
+	let labels = $derived(
+		(localized ?? (selected_language ? translations?.[selected_language] : undefined))
+			?.answers as Answer[] | undefined
+	);
+	let tallies = $derived(
+		counts ??
+			Object.fromEntries(
+				(data ?? []).reduce((result, { answer }) => {
+					result.set(answer, (result.get(answer) ?? 0) + 1);
+					return result;
+				}, new Map<string, number>())
+			)
+	);
+	let total = $derived(Object.values(tallies).reduce((sum, count) => sum + count, 0));
+	let answers = $derived(Array.isArray(question.answers) ? (question.answers as Answer[]) : []);
 </script>
 
-<div class="flex justify-center w-full">
-	<div
-		class="m-auto w-fit gap-4 flex flex-col"
-		style="grid-template-columns: repeat({quiz_answers.length}, minmax(0, 1fr));"
-	>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer}
-				<span class="text-center self-end mx-auto text-lg"
-					>{#if sorted_data[answer] > 0}{sorted_data[answer]}{/if}</span
-				>
-			{/each}
+<div class="grid gap-4" aria-label="Response distribution">
+	{#each answers as answer, index}
+		{@const count = Object.hasOwn(tallies, answer.answer) ? tallies[answer.answer] : 0}
+		{@const percent = total ? Math.round((count / total) * 100) : 0}
+		<div class="grid gap-1.5">
+			<div class="flex justify-between items-baseline gap-4">
+				<span class="min-w-0 font-semibold break-words"
+					>{labels?.[index]?.answer ?? answer.answer}
+					{#if data && question.type === QuizQuestionType.ABCD && answer.right}<span
+							style:color="var(--cq-success)"
+						>
+							· Correct</span
+						>{/if}
+				</span>
+				<span class="cq-numeric cq-muted text-sm shrink-0">{count} · {percent}%</span>
+			</div>
+			<div class="bar-track" aria-hidden="true">
+				<span
+					style:width={`${percent}%`}
+					style:background-color={answer.color ||
+						answer_palette[index % answer_palette.length]}
+				></span>
+			</div>
 		</div>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer, i}
-				<div
-					class="w-20 self-end flex justify-center border border-black shadow-xl rounded-sm"
-					class:shadow-blue-500={answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					class:shadow-yellow-500={!answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					class:opacity-70={!answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					style="height: {(sorted_data[answer] * 20) /
-						data.length}rem; background-color: {quiz_colors[i]
-						? quiz_colors[i]
-						: 'black'}"
-				></div>
-			{/each}
-		</div>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer, i}
-				<div class="w-20">
-					<p
-						class="-rotate-45 text-xl text-str"
-						class:line-through={!answer_correct[i] &&
-							question.type !== QuizQuestionType.VOTING}
-					>
-						{translations?.[selected_language ?? 'unknown']?.answers[i].answer ??
-							answer}
-					</p>
-				</div>
-			{/each}
-		</div>
-	</div>
+	{/each}
 </div>
+
+<style>
+	.bar-track {
+		min-height: 0.95rem;
+		overflow: hidden;
+		background: var(--cq-secondary);
+		border-radius: 6px;
+	}
+	.bar-track span {
+		display: block;
+		min-height: inherit;
+		border-radius: inherit;
+		transition: width 0.35s ease;
+	}
+</style>
