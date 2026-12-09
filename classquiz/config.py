@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     pixabay_api_key: str | None = None
     mods: list[str] = []
     registration_disabled: bool = False
+    hse_classroom_origin: str = ""
+    hse_classroom_shared_secret: str = ""
 
     # storage_backend
     storage_backend: str  # either "local" or "s3"

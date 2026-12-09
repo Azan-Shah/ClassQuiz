@@ -10,6 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from classquiz.config import settings
 from classquiz.db import database
+from classquiz.hse_classroom.router import router as hse_classroom_router
 
 from classquiz.oauth import rememberme_middleware
 from classquiz.routers import (
@@ -131,4 +132,5 @@ app.include_router(
 )
 app.include_router(avatar.router, tags=["avatar"], prefix="/api/v1/avatar", include_in_schema=True)
 app.include_router(admin.router, tags=["admin"], prefix="/api/v1/admin", include_in_schema=True)
+app.include_router(hse_classroom_router)
 app.mount("/", ASGIApp(sio))

@@ -93,7 +93,7 @@ The HTML template links `apple-touch-icon.png`, `favicon-32x32.png`, `favicon-16
 
 ## 4. Database Schema
 
-The source of truth for deployed DDL is the Alembic migration chain, ending at `0c03f5bf9bb4` in this archive. Application field definitions are in `classquiz/db/models.py`. Identifiers shown as UUIDs are represented by Ormar's UUID field and `CHAR(32)`-based migration types. Unmarked foreign-key delete actions use the default action in the migrations.
+The source of truth for deployed DDL is the Alembic migration chain, ending at `819fd2080d76` in this archive. Application field definitions are in `classquiz/db/models.py`. Identifiers shown as UUIDs are represented by Ormar's UUID field and `CHAR(32)`-based migration types. Unmarked foreign-key delete actions use the default action in the migrations.
 
 | Table | Columns | Foreign keys and uniqueness |
 | --- | --- | --- |
@@ -111,6 +111,8 @@ The source of truth for deployed DDL is the Alembic migration chain, ending at `
 | `storageitems_quiztivitys` | `id` integer PK, `quiztivity`, `storageitem` | `quiztivity` → `quiztivitys.id`, `storageitem` → `storage_items.id`. Both update and delete CASCADE. |
 | `controller` | `id` PK, `user`, `secret_key`, `player_name`, `last_seen`, `first_seen`, `name`, `os_version`, `wanted_os_version` | `user` → `users.id`. |
 | `instance_data` | `instance_id` PK | Migration definitions also declare uniqueness on `instance_id`. |
+| `hse_classroom_rooms` | `id` PK, `host_id`, `source_digest`, `title`, `questions` JSONB, `seconds`, `phase`, `question_index`, `deadline`, `expires_at` | `host_id` → `users.id` SET NULL. |
+| `hse_classroom_players` | `room_id` and `id` combined PK, `nickname`, `answers` JSONB, `delivery`, `delivery_tries`, `delivery_after` | `room_id` → `hse_classroom_rooms.id` CASCADE. Pending deliveries have a partial due-time index. |
 
 PostgreSQL supplies indexes for primary-key and unique constraints. Migration `0c03f5bf9bb4` adds `ix_game_results_owner_history` on `game_results (user, timestamp, id)` and `ix_game_results_owner_quiz_history` on `game_results (user, quiz, timestamp, id)`. The summary uses these orderings for owner-wide and per-quiz history. Alembic maintains its own `alembic_version` table. Question and result details live in JSON columns, and active game/player state lives in Redis.
 
@@ -121,3 +123,14 @@ PostgreSQL supplies indexes for primary-key and unique constraints. Migration `0
 - Page data is loaded by SvelteKit and passed to Svelte components. Interactive state uses runes including `$state`, `$derived` and `$effect`, and shared stores live in `stores.ts` and `stores.svelte.ts`. Some components use legacy Svelte reactivity. The displayed editor and gameplay screen can use `{#key ...}` to reset a subtree when its question changes.
 - Quiz title, description and question markup are rendered using `{@html}` in several views. Editor and import code apply quiz-text sanitation in Python. Quiz color validators restrict CSS values. QuizTivity Markdown components use Marked and DOMPurify.
 - UI translations run through the root localization context and i18next. Quiz translations travel separately in quiz payloads. The layout sets document language and direction from the selected locale.
+
+
+### HSE Hub classroom live rounds
+
+The optional integration keeps private assessment state separate from standard ClassQuiz games and from the public editor, Explore and practice routes. `classquiz/hse_classroom/` owns the signed inter-service create and revoke endpoints, single-use Redis browser tickets, room-scoped trainer and player cookies, current-round state, and result delivery. `frontend/src/routes/hse-classroom/[room]/[role]/+page.svelte` applies the existing ClassQuiz styles to a shared host-controlled lobby, question timer, answers, aggregate choice counts and delivery status. The fixed current-question view polls at most once every 1.8 seconds while the browser tab is visible. The host sees at most 100 participant rows, and the question projection loads only the current question.
+
+The trainer account is matched by one canonical email or provisioned with no ordinary login credentials. The handoff grants access only to that room. Participant nicknames do not create ClassQuiz users. A live round uses up to 100 saved questions, at most 10 choices per question and 100 participants. PostgreSQL row locks protect phase changes and answer writes. Retries of the same accepted answer are idempotent. The round is available for eight hours after creation.
+
+Finishing queues one answer set per joined participant in the same PostgreSQL transaction. The existing ARQ worker claims at most 25 due result rows, delivers in groups of five, and retries temporary failures after a bounded backoff. The signed callback carries no correctness keys or scoring rules. HSE Hub retains the decision and certificate authority. Explicit fallback can revoke a learner or close the room, and the callback also rechecks eligibility in HSE Hub. ClassQuiz results stay outside the public quiz results pages.
+
+Root Compose mounts the optional HSE Hub origin and shared secret on the backend services. Caddy uses its existing API and frontend path rules. The additive migration leaves ordinary ClassQuiz records intact. See `CLASSQUIZ_CLASSROOM_SETUP.md` for paired settings and rollout steps. Validation includes the frontend production build, the migration from an empty PostgreSQL database to the new head, and a local two-app end-to-end run with synthetic attendees. The existing 123 Svelte type-check errors and 56 warnings matched the supplied baseline. Demo acceptance remains an operator step.
