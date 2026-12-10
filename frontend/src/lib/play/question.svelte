@@ -7,6 +7,8 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { fly } from 'svelte/transition';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { getLocalization } from '$lib/i18n';
 	import { socket } from '$lib/socket';
 	import Spinner from '$lib/Spinner.svelte';
@@ -60,7 +62,6 @@ SPDX-License-Identifier: MPL-2.0
 	let checked = $state<string>();
 	let text_input = $state('');
 	let error = $state('');
-	let reduce_motion = $state(false);
 	const bounds = question.answers as RangeQuizAnswerWithoutSolution;
 	let slider_value = $state([
 		mode === QuizQuestionType.RANGE ? Math.floor((bounds.max - bounds.min) / 2) + bounds.min : 0
@@ -84,12 +85,6 @@ SPDX-License-Identifier: MPL-2.0
 	);
 
 	onMount(() => {
-		const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-		reduce_motion = motion.matches;
-		const update_motion = () => {
-			reduce_motion = motion.matches;
-		};
-		motion.addEventListener('change', update_motion);
 		const stop = () => {
 			timer_res = 0;
 		};
@@ -107,7 +102,6 @@ SPDX-License-Identifier: MPL-2.0
 		}, 250);
 		return () => {
 			clearInterval(interval);
-			motion.removeEventListener('change', update_motion);
 			socket.off('everyone_answered', stop);
 			socket.off('question_not_active', inactive);
 			socket.off('already_replied', confirmed);
@@ -152,7 +146,11 @@ SPDX-License-Identifier: MPL-2.0
 	}
 </script>
 
-<section class="cq-slide participant-question" aria-labelledby="question-heading">
+<section
+	class="cq-slide participant-question"
+	aria-labelledby="question-heading"
+	in:fly|global={{ y: prefersReducedMotion.current ? 0 : 12, duration: prefersReducedMotion.current ? 0 : 220, opacity: 0.85 }}
+>
 	<div class="flex flex-wrap items-center justify-between gap-2 mb-4">
 		<span class="cq-status">Question {Number(question_index) + 1}</span>
 		<div class="flex flex-wrap items-center gap-2">
@@ -289,7 +287,7 @@ SPDX-License-Identifier: MPL-2.0
 			{:else if mode === QuizQuestionType.ORDER}
 				<div class="grid gap-2">
 					{#each ordered as answer, index (answer.id)}
-						<div class="cq-answer" animate:flip={{ duration: reduce_motion ? 0 : 160 }}>
+						<div class="cq-answer" animate:flip={{ duration: prefersReducedMotion.current ? 0 : 160 }}>
 							<span class="cq-answer-key">{index + 1}</span>
 							<span class="grow"
 								>{(translated?.answers as OrderQuizAnswer[] | undefined)?.[

@@ -9,7 +9,6 @@ SPDX-License-Identifier: MPL-2.0
 	import { onSocket, socket } from '$lib/socket';
 	import JoinGame from '$lib/play/join.svelte';
 	import type {
-		Answer,
 		AnswerReturnData,
 		PlayGamePlayer,
 		Question as QuestionType,
@@ -20,15 +19,13 @@ SPDX-License-Identifier: MPL-2.0
 	import ShowTitle from '$lib/play/title.svelte';
 	import Question from '$lib/play/question.svelte';
 	import { navbarVisible } from '$lib/stores.svelte.ts';
-	import ShowEndScreen from '$lib/play/admin/final_results.svelte';
-	import KahootResults from '$lib/play/results_kahoot.svelte';
+	import ParticipantPodium from '$lib/play/participant_podium.svelte';
+	import RoundResults from '$lib/play/results_kahoot.svelte';
+	import { rank_players } from '$lib/play/participant-ranking';
 	import Modal from '$lib/components/Modal.svelte';
-	import { getLocalization } from '$lib/i18n';
 	import Cookies from 'js-cookie';
 	import { onMount } from 'svelte';
 	import Appearance from '$lib/components/Appearance.svelte';
-
-	const { t } = getLocalization();
 
 	interface Props {
 		// Exports
@@ -44,16 +41,10 @@ SPDX-License-Identifier: MPL-2.0
 	}
 
 	let game_mode = $state<string>();
-	let final_results: Array<null> | Array<Array<PlayerAnswer>> = $state([null]);
+	let finished = $state(false);
 	let available_languages: undefined | string[] = $state();
 	let selected_language: undefined | string = $state();
 	let default_language: undefined | string = $state();
-
-	interface PlayerAnswer {
-		username: string;
-		answer: string;
-		right: string;
-	}
 
 	// Variables init
 	let question_index = $state<string | number>('');
@@ -64,7 +55,10 @@ SPDX-License-Identifier: MPL-2.0
 	let solution: QuestionType | undefined = $state();
 	let username = $state('');
 	let join_message = $state('');
-	let scores = $state({});
+	const score_totals = new Map<string, number>();
+	const score_rounds = new Map<number, Map<string, number>>();
+	let scores = $state.raw<Record<string, number>>({});
+	let standings = $derived(rank_players(scores));
 	let gameMeta: GameMeta = $state({
 		started: false
 	});
@@ -82,8 +76,10 @@ SPDX-License-Identifier: MPL-2.0
 	let reconnect_timer: ReturnType<typeof setTimeout>;
 	let ignore_rejoin = false;
 	let answer_submitted = $state(false);
-	let round_result: { poll: boolean; hidden: boolean } | undefined = $state();
-	let finished = $derived(JSON.stringify(final_results) !== JSON.stringify([null]));
+	let round_result: { index: number; poll: boolean; hidden: boolean } | undefined = $state();
+	let previous_standings = $derived(
+		round_result ? rank_players(scores, score_rounds.get(round_result.index)) : []
+	);
 
 	// Functions
 	function restart() {
@@ -119,25 +115,30 @@ SPDX-License-Identifier: MPL-2.0
 		round_result = undefined;
 		answer_submitted = false;
 		solution = undefined;
-		final_results = [null];
+		finished = false;
+		score_rounds.clear();
+		score_totals.clear();
 		scores = {};
 		available_languages = undefined;
 		selected_language = undefined;
 		host_available = true;
 		confirming_leave = false;
-		scored_through = -1;
 	};
 
-	let scored_through = $state(-1);
-	const accumulate_scores = (data: AnswerReturnData[], question_index?: number) => {
-		if (typeof question_index !== 'number' || question_index <= scored_through) {
-			return;
+	// Rejoin can replay earlier rounds and then repeat the current result.
+	function record_round_scores(index: number, answers: AnswerReturnData[]) {
+		const round_scores = score_rounds.get(index) ?? new Map<string, number>();
+		score_rounds.set(index, round_scores);
+		let changed = false;
+		for (const { username: name, score } of answers) {
+			if (round_scores.has(name)) continue;
+			const points = score ?? 0;
+			round_scores.set(name, points);
+			score_totals.set(name, (score_totals.get(name) ?? 0) + points);
+			changed = true;
 		}
-		for (const result of data) {
-			scores[result.username] = (scores[result.username] ?? 0) + (result.score ?? 0);
-		}
-		scored_through = question_index;
-	};
+		return changed;
+	}
 
 	function rejoin_game() {
 		connected = true;
@@ -266,20 +267,27 @@ SPDX-License-Identifier: MPL-2.0
 		gameMeta.started = true;
 	});
 
-	onSocket('question_results', (data: AnswerReturnData[], round?: number, meta?: { poll: boolean; hidden: boolean }) => {
-		if (!gameData || !Array.isArray(data)) return;
-		if (typeof round === 'number' && question_index !== '' && round < Number(question_index)) return;
-		restart();
-		accumulate_scores(data, round);
-		round_result = meta;
-		answer_results = data;
-	});
-
-	onSocket('score_sync', (data: AnswerReturnData[], question_index?: number) => {
-		if (!Array.isArray(data)) {
-			return;
+	onSocket(
+		'question_results',
+		(data: AnswerReturnData[], round?: number, meta?: { poll: boolean; hidden: boolean }) => {
+			if (!gameData || finished || !Array.isArray(data)) return;
+			const index = round ?? (question_index === '' ? -1 : Number(question_index));
+			if (question_index !== '' && index < Number(question_index)) return;
+			if (round_result && index < round_result.index) return;
+			if (record_round_scores(index, data)) scores = Object.fromEntries(score_totals);
+			if (round_result?.index === index && (answer_results?.length ?? 0) > data.length) return;
+			round_result = {
+				index,
+				poll: meta?.poll ?? question?.type === QuizQuestionType.VOTING,
+				hidden: meta?.hidden ?? !!question?.hide_results
+			};
+			answer_results = data;
 		}
-		accumulate_scores(data, question_index);
+	);
+
+	onSocket('score_sync', (data: AnswerReturnData[], index?: number) => {
+		if (!gameData || finished || !Array.isArray(data) || typeof index !== 'number') return;
+		if (record_round_scores(index, data)) scores = Object.fromEntries(score_totals);
 	});
 
 	onSocket('username_already_exists', () => {
@@ -295,17 +303,16 @@ SPDX-License-Identifier: MPL-2.0
         resetToJoinForm();
         join_message = 'The presenter removed you from this session.';
     });
-	onSocket('final_results', (data) => {
-		if (!gameData) return;
-		final_results = data;
-		// rebuild data from server state
-		const rebuilt: Record<string, number> = {};
-		for (const answers of Object.values(data)) {
-			for (const answer of answers as AnswerReturnData[]) {
-				rebuilt[answer.username] = (rebuilt[answer.username] ?? 0) + (answer.score ?? 0);
-			}
+	onSocket('final_results', (data: Record<string, AnswerReturnData[]>) => {
+		if (!gameData || finished) return;
+		// Finish from the complete server snapshot, including any results missed live.
+		score_rounds.clear();
+		score_totals.clear();
+		for (const [index, answers] of Object.entries(data)) {
+			record_round_scores(Number(index), answers);
 		}
-		scores = rebuilt;
+		scores = Object.fromEntries(score_totals);
+		finished = true;
 		Cookies.remove('joined_game');
 		wakelock?.release();
 	});
@@ -385,7 +392,7 @@ SPDX-License-Identifier: MPL-2.0
 		{#if gameData === undefined && !rejoining}
 			<JoinGame bind:game_pin bind:game_mode bind:username message={join_message} />
 		{:else if finished}
-			<ShowEndScreen bind:data={scores} show_final_results={true} {username} />
+			<ParticipantPodium {standings} {username} />
 			<div class="flex flex-wrap gap-2 justify-center mt-4">
 				<button type="button" class="cq-button cq-primary" onclick={leave_game}>Join another session</button>
 				<a href="/" class="cq-button cq-secondary">Home</a>
@@ -418,18 +425,17 @@ SPDX-License-Identifier: MPL-2.0
 					/>
 				</div>
 			{/key}
-		{:else if gameMeta.started && answer_results !== undefined}
-			{#if answer_results === null}
-				<div class="w-full flex justify-center">
-					<h1 class="text-3xl">{$t('admin_page.no_answers')}</h1>
-				</div>
-			{:else}
-				{#key unique}
-					<KahootResults {username} question_results={answer_results} {scores}
-						poll={round_result?.poll ?? question?.type === QuizQuestionType.VOTING}
-						show_verdict={!(round_result?.hidden ?? question?.hide_results)} />
-				{/key}
-			{/if}
+		{:else if gameMeta.started && answer_results && round_result}
+			{#key round_result.index}
+				<RoundResults
+					{username}
+					question_results={answer_results}
+					previous={round_result.poll || round_result.hidden ? [] : previous_standings}
+					current={round_result.poll || round_result.hidden ? [] : standings}
+					poll={round_result.poll}
+					hidden={round_result.hidden}
+				/>
+			{/key}
 		{/if}
 	</div>
 </div>

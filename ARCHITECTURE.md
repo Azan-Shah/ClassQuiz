@@ -91,6 +91,14 @@ The HTTP paths below are relative to `/api/v1`. Fields shown under “Input” a
 
 The HTML template links `apple-touch-icon.png`, `favicon-32x32.png`, `favicon-16x16.png` and `site.webmanifest` from `frontend/static/` via `%sveltekit.assets%`. SvelteKit fills `%sveltekit.head%` and `%sveltekit.body%` with route output and generated assets. The root `+layout.svelte` imports `app.css`, initializes theme and localization, and renders the navbar and command palette. Route components import additional assets from `src/lib/`.
 
+### Participant live gameplay presentation
+
+`frontend/src/routes/play/+page.svelte` consumes the existing `set_question_number`, `question_results`, `score_sync` and `final_results` Socket.IO events. It counts each server-provided score once per player and question, including scores replayed on rejoin. The final screen rebuilds totals from the full result snapshot. The ranking helper in `frontend/src/lib/play/participant-ranking.ts` includes players with positive totals and orders them by score. Equal final totals follow the existing host leaderboard order from the result history.
+
+`frontend/src/lib/play/results_kahoot.svelte` displays the player's score and placement and delegates the top five to `participant_leaderboard.svelte`. Nickname-keyed rows animate from the previous score order into the current order while the presenter holds the result screen. Hidden results and voting rounds show acknowledgement only. The presenter can open the next question immediately. `participant_podium.svelte` presents up to three placements, followed by places four and five when available, plus the player's own score and placement. The participant question entrance, leaderboard and podium use Svelte motion with reduced-motion support. The components use the documented `cq-*` classes and theme tokens, and new labels use the English i18next fallback.
+
+This presentation applies to standard live games on `/play`. HSE Hub classroom scoring and result delivery follow the integration flow documented below.
+
 ## 4. Database Schema
 
 The source of truth for deployed DDL is the Alembic migration chain, ending at `819fd2080d76` in this archive. Application field definitions are in `classquiz/db/models.py`. Identifiers shown as UUIDs are represented by Ormar's UUID field and `CHAR(32)`-based migration types. Unmarked foreign-key delete actions use the default action in the migrations.
